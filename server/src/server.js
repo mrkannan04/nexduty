@@ -2,17 +2,21 @@ import dotenv from "dotenv";
 dotenv.config({ path: "./.env" });
 
 import http from "http";
+import path from "path";
+import { fileURLToPath } from "url";
 import { Server } from "socket.io";
 
-import { app } from "./app.js";
-import connectDB from "./config/db.js";
-import { initializeTwilio } from "./config/twilio.js";
+import { app, ensureServicesInitialized } from "./app.js";
 import { initializeSocketHandlers } from "./socket/socketHandlers.js";
 
 const PORT = process.env.PORT || 5000;
 
 const allowedOrigins = [
   process.env.CLIENT_URL,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : null,
   "http://localhost:5173",
   "http://localhost:5174",
   "http://localhost:5175",
@@ -20,11 +24,8 @@ const allowedOrigins = [
 
 const startServer = async () => {
   try {
-    // Connect PostgreSQL via Prisma
-    await connectDB();
-
-    // Initialize Twilio
-    initializeTwilio();
+    // Initialize PostgreSQL via Prisma and Twilio
+    await ensureServicesInitialized();
 
     // Create HTTP Server
     const server = http.createServer(app);
@@ -38,7 +39,8 @@ const startServer = async () => {
 
           if (
             allowedOrigins.includes(origin) ||
-            origin.startsWith("http://localhost:")
+            origin.startsWith("http://localhost:") ||
+            origin.endsWith(".vercel.app")
           ) {
             return callback(null, true);
           }
@@ -104,6 +106,13 @@ function exportServer(io) {
   socketIO = io;
 }
 
-export { socketIO as io };
+export { app, socketIO as io };
+export default app;
 
-startServer();
+const __filename = fileURLToPath(import.meta.url);
+const isDirectRun =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === __filename;
+
+if (isDirectRun && !process.env.VERCEL) {
+  startServer();
+}

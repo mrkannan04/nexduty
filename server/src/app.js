@@ -4,6 +4,8 @@ import helmet from "helmet";
 import morgan from "morgan";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
+import connectDB from "./config/db.js";
+import { initializeTwilio } from "./config/twilio.js";
 import { errorHandler } from "./middlewares/error.js";
 
 // Route imports
@@ -25,6 +27,10 @@ const app = express();
 app.use(helmet());
 const allowedOrigins = [
   process.env.CLIENT_URL,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : null,
   "http://localhost:5173",
   "http://localhost:5174",
   "http://localhost:5175",
@@ -33,9 +39,13 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps or curl)
+      // Allow same-origin / server-to-server requests with no origin header
       if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin) || origin.startsWith("http://localhost:")) {
+      if (
+        allowedOrigins.includes(origin) ||
+        origin.startsWith("http://localhost:") ||
+        origin.endsWith(".vercel.app")
+      ) {
         return callback(null, true);
       }
       return callback(new Error("Not allowed by CORS"));
@@ -43,6 +53,25 @@ app.use(
     credentials: true,
   })
 );
+
+// Ensure DB & integrations initialize once in serverless runtimes (Vercel Functions)
+let initPromise = null;
+export const ensureServicesInitialized = () => {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await connectDB();
+      initializeTwilio();
+    })();
+  }
+  return initPromise;
+};
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureServicesInitialized();
+  } catch {}
+  next();
+});
 // Custom Mongo Sanitize Middleware compatible with Express v5 (which uses read-only req.query getters)
 const sanitize = (v) => {
   if (v instanceof Array) {
@@ -131,3 +160,4 @@ app.get(["/health", "/api/v1/health"], (req, res) => {
 app.use(errorHandler);
 
 export { app };
+export default app;

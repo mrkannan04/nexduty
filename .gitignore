@@ -26,3 +26,6 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Root dev fallback store
+.data/

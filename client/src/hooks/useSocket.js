@@ -36,7 +36,11 @@ export const useSocket = () => {
         socket.disconnect();
       }
 
-      socket = io(import.meta.env.VITE_SOCKET_URL || "http://localhost:5000", {
+      const socketUrl =
+        import.meta.env.VITE_SOCKET_URL ||
+        (typeof window !== "undefined" ? window.location.origin : "");
+
+      socket = io(socketUrl, {
         withCredentials: true,
         auth: (cb) => {
           try {

@@ -2,7 +2,7 @@ import axios from "axios";
 import { store } from "../redux/store.js";
 import { logoutUser, setCredentials, updateUser } from "../redux/slices/authSlice.js";
 
-const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1";
+const BASE_URL = import.meta.env.VITE_API_URL || "/api/v1";
 
 // Main axios instance with credentials (cookies) + per-tab Bearer token support
 const api = axios.create({

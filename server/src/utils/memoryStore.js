@@ -1,7 +1,10 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 
-const STORE_DIR = path.resolve(process.cwd(), ".data");
+const STORE_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "nexduty-data")
+  : path.resolve(process.cwd(), ".data");
 const STORE_FILE = path.join(STORE_DIR, "store.json");
 
 /**
