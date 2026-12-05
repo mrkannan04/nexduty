@@ -129,6 +129,7 @@ export default function AppRoutes() {
           <Route path="profile" element={<WorkerProfile />} />
           <Route path="jobs" element={<MyJobs />} />
           <Route path="jobs/active/:id" element={<ActiveJob />} />
+          <Route path="active-job/:id" element={<ActiveJob />} />
           <Route path="jobs/detail/:id" element={<JobDetail />} />
           <Route path="earnings" element={<Earnings />} />
           <Route path="wallet" element={<WalletPage />} />
@@ -136,6 +137,7 @@ export default function AppRoutes() {
           <Route path="chat" element={<ChatPage />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="*" element={<Navigate to="dashboard" replace />} />
         </Route>
 
         {/* ── Employer Onboarding (no layout) ────────── */}
@@ -169,6 +171,7 @@ export default function AppRoutes() {
           <Route path="jobs/new" element={<HireFlow />} />
           <Route path="work-tickets" element={<WorkTickets />} />
           <Route path="jobs/track/:id" element={<TrackJob />} />
+          <Route path="track/:id" element={<TrackJob />} />
           <Route path="jobs/detail/:id" element={<JobDetail />} />
           <Route path="wallet" element={<WalletPage />} />
           <Route path="team" element={<HiredTeam />} />
@@ -176,6 +179,7 @@ export default function AppRoutes() {
           <Route path="notifications" element={<Notifications />} />
           <Route path="settings" element={<Settings />} />
           <Route path="worker/:workerId" element={<PublicWorkerProfile />} />
+          <Route path="*" element={<Navigate to="dashboard" replace />} />
         </Route>
 
         {/* ── Admin Login ─────────── */}
@@ -192,11 +196,13 @@ export default function AppRoutes() {
             </ProtectedRoute>
           }
         >
+          <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="verifications" element={<AdminVerifications />} />
           <Route path="users" element={<AdminUsers />} />
           <Route path="complaints" element={<AdminComplaints />} />
           <Route path="insights" element={<AdminInsights />} />
+          <Route path="*" element={<Navigate to="dashboard" replace />} />
         </Route>
 
         {/* Fallback */}

@@ -160,6 +160,14 @@ app.get(["/health", "/api/v1/health"], (req, res) => {
   });
 });
 
+// JSON 404 for unknown API routes
+app.use("/api", (req, res) => {
+  res.status(404).json({
+    status: "error",
+    message: `API route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
 // Global Error Handler (must be last)
 app.use(errorHandler);
 

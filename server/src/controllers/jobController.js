@@ -1069,7 +1069,7 @@ export const acknowledgePayment = async (req, res, next) => {
             type: "payment_acknowledged",
             title: "Payment Acknowledged",
             message: msg,
-            link: `/employer/track/${rawJob.id}`,
+            link: `/employer/jobs/track/${rawJob.id}`,
           });
         }
         emitToUser(io, rawJob.employerUserId, "job:payment-acknowledged", {
@@ -1094,7 +1094,7 @@ export const acknowledgePayment = async (req, res, next) => {
             type: "payment_acknowledged",
             title: "Payment Acknowledged",
             message: `${msg} ₹${workerPayout} recorded in your earnings.`,
-            link: `/worker/active-job/${rawJob.id}`,
+            link: `/worker/jobs/active/${rawJob.id}`,
           });
         }
         emitToUser(io, workerUserId, "job:payment-acknowledged", {
@@ -1212,7 +1212,7 @@ export const acknowledgePayment = async (req, res, next) => {
         type: "payment_acknowledged",
         title: "Payment Acknowledged",
         message: msg,
-        link: `/employer/track/${job.id}`,
+        link: `/employer/jobs/track/${job.id}`,
       });
     }
     if (workerUserId && workerUserId !== req.user.id) {
@@ -1221,7 +1221,7 @@ export const acknowledgePayment = async (req, res, next) => {
         type: "payment_acknowledged",
         title: "Payment Acknowledged",
         message: `${msg} ₹${workerPayout} recorded in your earnings.`,
-        link: `/worker/active-job/${job.id}`,
+        link: `/worker/jobs/active/${job.id}`,
       });
     }
 
