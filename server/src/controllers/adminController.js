@@ -239,8 +239,8 @@ export const getAllJobs = async (req, res, next) => {
       prisma.job.findMany({
         where,
         include: {
-          workerProfile: { select: { fullName: true, avgRating: true } },
-          employerProfile: { select: { companyName: true, fullName: true } },
+          worker: { select: { fullName: true, avgRating: true } },
+          employer: { select: { companyName: true, fullName: true } },
         },
         orderBy: { createdAt: "desc" },
         skip: (Number(page) - 1) * Number(limit),

@@ -185,6 +185,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
 
   const updateData = {
     ...(fullName !== undefined && { fullName }),
+    ...(parsedAge !== undefined && { age: parsedAge }),
     ...(photoUrl !== undefined && { photoUrl }),
     ...(gender !== undefined && { gender }),
     ...(computedDob !== undefined && { dob: new Date(computedDob) }),

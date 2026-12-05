@@ -52,13 +52,13 @@ export const createReview = async (req, res, next) => {
 
     const job = await prisma.job.findUnique({
       where: { id: jobId },
-      include: { employerProfile: true },
+      include: { employer: true },
     });
     if (!job) return next(new AppError("Job not found", 404));
     if (job.status !== "completed") {
       return next(new AppError("Can only review completed jobs", 400));
     }
-    if (job.employerProfile.userId !== req.user.id) {
+    if (job.employer?.userId !== req.user.id) {
       return next(new AppError("You are not authorized to review this job", 403));
     }
 

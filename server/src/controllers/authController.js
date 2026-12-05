@@ -10,7 +10,7 @@ import jwt from "jsonwebtoken";
 const cookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  sameSite: "strict",
+  sameSite: "lax",
 };
 
 // ─────────────────────────────────────────
@@ -806,8 +806,11 @@ const submitBanAppeal = asyncHandler(async (req, res) => {
       const dbComplaint = await prisma.complaint.create({
         data: {
           userId: req.user.id,
+          userPhone: appeal.userPhone || "Registered User",
           subject: appeal.subject,
           description: appeal.description,
+          banReason: appeal.banReason,
+          isAppeal: true,
           status: "open",
           priority: "high",
         },

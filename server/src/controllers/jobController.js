@@ -12,14 +12,34 @@ const generateWorkTicketId = () => {
 
 const formatJob = (job) => {
   if (!job) return null;
-  const latestWp =
+  const wp =
     memoryStore.workerProfiles.get(job.workerUserId) ||
     memoryStore.workerProfiles.get(job.workerId) ||
+    job.worker ||
     job.workerProfile;
+  const ep = job.employer || job.employerProfile;
+  const hasCoords =
+    Number.isFinite(Number(job.locationLat)) &&
+    Number.isFinite(Number(job.locationLng)) &&
+    (Number(job.locationLat) !== 0 || Number(job.locationLng) !== 0);
+
   return {
     ...job,
     _id: job.id,
-    workerProfile: latestWp || job.workerProfile,
+    employerUserId: job.employerUserId || ep?.userId || null,
+    workerUserId: job.workerUserId || wp?.userId || null,
+    workerProfile: wp || null,
+    employerProfile: ep || null,
+    location:
+      job.location ||
+      (job.locationAddress || hasCoords
+        ? {
+            address: job.locationAddress || "Work Location",
+            lat: job.locationLat || 0,
+            lng: job.locationLng || 0,
+            coordinates: [job.locationLng || 0, job.locationLat || 0],
+          }
+        : undefined),
   };
 };
 
@@ -133,7 +153,7 @@ export const createJob = async (req, res, next) => {
 
     let createdJob = null;
 
-    if (getIsPostgresConnected() && workerProfile) {
+    if (getIsPostgresConnected()) {
       try {
         let wallet = await prisma.wallet.findUnique({ where: { userId: req.user.id } });
         if (!wallet) {
@@ -146,28 +166,60 @@ export const createJob = async (req, res, next) => {
           });
         }
 
+        // For broadcast jobs in Postgres, also look up matching nearby/available workers
+        if (isBroadcast && broadcastWorkerIds.length === 0) {
+          const skillFilter = requiredSkill && requiredSkill !== "All Skills" ? requiredSkill : undefined;
+          const dbWorkers = await prisma.workerProfile
+            .findMany({
+              where: {
+                isAvailable: true,
+                ...(skillFilter
+                  ? {
+                      OR: [
+                        { customCategory: { contains: skillFilter, mode: "insensitive" } },
+                        { primarySkill: { name: { contains: skillFilter, mode: "insensitive" } } },
+                      ],
+                    }
+                  : {}),
+              },
+              select: { userId: true },
+              take: 50,
+            })
+            .catch(() => []);
+          broadcastWorkerIds = dbWorkers
+            .map((w) => w.userId)
+            .filter((uid) => uid && uid !== req.user.id);
+        }
+
+        const startOtp = String(Math.floor(1000 + Math.random() * 9000));
         const job = await prisma.job.create({
           data: {
             jobId: generateWorkTicketId(),
             employerId: employerProfile.id,
-            workerId: workerProfile.id,
+            workerId: workerProfile?.id || null,
+            isBroadcast,
+            requiredSkill: requiredSkill || workerProfile?.primarySkill?.name || "General",
+            broadcastWorkerIds,
+            startOtp,
             title: title || (isEmergency ? "Emergency Workforce Request" : "Workforce Task"),
             description: description || "On-demand service task",
             workType: workType || "One-time Task",
             numberOfWorkers: Number(numberOfWorkers) || 1,
-            workDate: workDate || new Date().toISOString().split("T")[0],
+            workDate: workDate ? new Date(workDate) : new Date(),
             startTime: startTime || "10:00",
             duration: duration || "Half Day (5h)",
             budget: baseBudget,
             negotiatedPrice: baseBudget,
             specialInstructions,
-            location,
+            locationLat: hasCoords ? jobLat : null,
+            locationLng: hasCoords ? jobLng : null,
+            locationAddress: location?.address || "Employer Work Site",
             isEmergency: Boolean(isEmergency),
             status: "pending",
           },
           include: {
-            workerProfile: { include: { user: { select: { phone: true } }, primarySkill: true } },
-            employerProfile: { include: { user: { select: { phone: true } } } },
+            worker: { include: { user: { select: { phone: true } }, primarySkill: true } },
+            employer: { include: { user: { select: { phone: true } } } },
           },
         });
 
@@ -196,9 +248,9 @@ export const createJob = async (req, res, next) => {
         createdJob = {
           ...job,
           _id: job.id,
-          startOtp: String(Math.floor(1000 + Math.random() * 9000)),
           employerUserId: req.user.id,
           workerUserId: targetWorkerUserId,
+          matchedWorkerCount: isBroadcast ? broadcastWorkerIds.length : 1,
         };
       } catch (dbErr) {
         console.warn("⚠️ createJob Postgres fallback:", dbErr.message);
@@ -293,7 +345,14 @@ export const getJobs = async (req, res, next) => {
     let where = {};
     if (req.user.role === "ready2work") {
       const workerProfile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
-      if (workerProfile) where.workerId = workerProfile.id;
+      where = workerProfile
+        ? {
+            OR: [
+              { workerId: workerProfile.id },
+              { isBroadcast: true, status: "pending", broadcastWorkerIds: { has: req.user.id } },
+            ],
+          }
+        : { isBroadcast: true, status: "pending", broadcastWorkerIds: { has: req.user.id } };
     } else if (req.user.role === "give2work") {
       const employerProfile = await prisma.employerProfile.findUnique({ where: { userId: req.user.id } });
       if (employerProfile) where.employerId = employerProfile.id;
@@ -302,10 +361,10 @@ export const getJobs = async (req, res, next) => {
     const jobs = await prisma.job.findMany({
       where,
       include: {
-        workerProfile: {
+        worker: {
           include: { user: { select: { phone: true } }, primarySkill: true },
         },
-        employerProfile: {
+        employer: {
           include: { user: { select: { phone: true } } },
         },
       },
@@ -342,10 +401,10 @@ export const getJobById = async (req, res, next) => {
     const job = await prisma.job.findUnique({
       where: { id: req.params.id },
       include: {
-        workerProfile: {
+        worker: {
           include: { user: { select: { phone: true } }, primarySkill: true },
         },
-        employerProfile: {
+        employer: {
           include: { user: { select: { phone: true } } },
         },
       },
@@ -453,24 +512,49 @@ export const acceptJob = async (req, res, next) => {
       return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
     }
 
-    const workerProfile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
+    let workerProfile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
     if (!workerProfile) {
-      return next(new AppError("Worker profile not found", 404));
+      workerProfile = await prisma.workerProfile.create({ data: { userId: req.user.id } });
     }
 
     const job = await prisma.job.findFirst({
-      where: { id: req.params.id, workerId: workerProfile.id },
-      include: { employerProfile: true, workerProfile: true },
+      where: {
+        id: req.params.id,
+        OR: [
+          { workerId: workerProfile.id },
+          { isBroadcast: true, status: "pending" },
+        ],
+      },
+      include: { employer: true, worker: true },
     });
     if (!job) {
-      return next(new AppError("Job not found or unauthorized", 404));
+      return next(new AppError("Job not found or already accepted by another worker", 409));
     }
 
     const updatedJob = await prisma.job.update({
       where: { id: job.id },
-      data: { status: "accepted" },
-      include: { employerProfile: true, workerProfile: { include: { primarySkill: true } } },
+      data: {
+        status: "accepted",
+        workerId: workerProfile.id,
+        acceptedAt: new Date(),
+      },
+      include: {
+        employer: { include: { user: { select: { phone: true } } } },
+        worker: { include: { user: { select: { phone: true } }, primarySkill: true } },
+      },
     });
+
+    if (Array.isArray(job.broadcastWorkerIds)) {
+      for (const otherWorkerUserId of job.broadcastWorkerIds) {
+        if (otherWorkerUserId !== req.user.id) {
+          emitToUser(io, otherWorkerUserId, "job:status-changed", {
+            jobId: job.id,
+            status: "claimed",
+            message: "Another nearby worker accepted this booking.",
+          });
+        }
+      }
+    }
 
     await notifyEmployerJobStatus(updatedJob, "accepted", `${workerProfile.fullName || "Worker"} accepted your booking! Live tracking active.`);
 
@@ -515,6 +599,10 @@ export const startJob = async (req, res, next) => {
 
     if (!job) return next(new AppError("Job not found", 404));
 
+    if (startOtp && job.startOtp && String(startOtp).trim() !== String(job.startOtp)) {
+      return next(new AppError("Invalid 4-digit Start PIN from employer", 400));
+    }
+
     const updatedJob = await prisma.job.update({
       where: { id: job.id },
       data: {
@@ -522,7 +610,10 @@ export const startJob = async (req, res, next) => {
         checkInTime: new Date(),
         ...(checkInPhoto && { checkInPhoto }),
       },
-      include: { employerProfile: true, workerProfile: { include: { primarySkill: true } } },
+      include: {
+        employer: { include: { user: { select: { phone: true } } } },
+        worker: { include: { user: { select: { phone: true } }, primarySkill: true } },
+      },
     });
 
     await notifyEmployerJobStatus(updatedJob, "started", "Worker arrived & checked in! Work has started.");
@@ -615,7 +706,10 @@ export const completeJob = async (req, res, next) => {
     }
 
     const workerProfile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
-    const job = await prisma.job.findFirst({ where: { id: req.params.id, workerId: workerProfile.id } });
+    const job = await prisma.job.findFirst({
+      where: { id: req.params.id, workerId: workerProfile?.id },
+      include: { employer: true, worker: { include: { primarySkill: true } } },
+    });
 
     if (!job) return next(new AppError("Job not found", 404));
 
@@ -623,44 +717,72 @@ export const completeJob = async (req, res, next) => {
     const platformFee = Math.round(amount * 0.05);
     const workerPayout = amount - platformFee;
 
+    if (job.status === "completed") {
+      return res.status(200).json({
+        status: "success",
+        message: job.paymentAcknowledged
+          ? `Job already completed & settled! ₹${job.workerPayout || workerPayout} credited.`
+          : "Job completed! Proceed to Cash or UPI payment acknowledgement.",
+        data: {
+          job: formatJob(job),
+          platformFee: job.platformFee ?? platformFee,
+          workerPayout: job.workerPayout ?? workerPayout,
+        },
+      });
+    }
+
     const updatedJob = await prisma.job.update({
       where: { id: job.id },
       data: {
         status: "completed",
         checkOutTime: new Date(),
-        paymentStatus: "paid",
+        paymentStatus: "awaiting_acknowledgement",
+        paymentAcknowledged: false,
+        payoutCredited: false,
+        platformFee,
+        workerPayout,
         ...(req.body?.checkOutPhoto && { checkOutPhoto: req.body.checkOutPhoto }),
       },
-      include: { employerProfile: true, workerProfile: { include: { primarySkill: true } } },
+      include: {
+        employer: { include: { user: { select: { phone: true } } } },
+        worker: { include: { user: { select: { phone: true } }, primarySkill: true } },
+      },
     });
 
-    const workerWallet = await prisma.wallet.findUnique({ where: { userId: req.user.id } });
-    if (workerWallet) {
-      await prisma.wallet.update({
-        where: { id: workerWallet.id },
+    if (workerProfile) {
+      await prisma.workerProfile.update({
+        where: { id: workerProfile.id },
         data: {
-          balance: { increment: workerPayout },
-          totalEarned: { increment: workerPayout },
+          totalJobsCompleted: { increment: 1 },
+          xpPoints: { increment: 50 },
         },
-      });
-
-      await prisma.transaction.create({
+      }).catch(() => null);
+    }
+    if (job.employerId) {
+      await prisma.employerProfile.update({
+        where: { id: job.employerId },
         data: {
-          walletId: workerWallet.id,
-          userId: req.user.id,
-          type: "credit",
-          amount: workerPayout,
-          description: `Payout for Job ${job.jobId} (net 95% after 5% platform fee)`,
-          status: "success",
+          totalJobsCompleted: { increment: 1 },
+          totalSpent: { increment: amount },
         },
-      });
+      }).catch(() => null);
     }
 
-    await notifyEmployerJobStatus(updatedJob, "completed", `Job completed! Escrow payout of ₹${workerPayout} released.`);
+    await notifyEmployerJobStatus(
+      updatedJob,
+      "completed",
+      `Work completed! Please choose By Cash or By UPI and acknowledge ₹${amount} payment.`
+    );
+    emitToUser(io, req.user.id, "job:status-changed", {
+      jobId: updatedJob.id,
+      job: formatJob(updatedJob),
+      status: "completed",
+      message: "Work marked completed! Choose Cash or UPI and acknowledge payment.",
+    });
 
     res.status(200).json({
       status: "success",
-      message: `Job completed! ₹${workerPayout} credited.`,
+      message: "Work completed! Please select By Cash or By UPI to acknowledge payment.",
       data: { job: formatJob(updatedJob), platformFee, workerPayout },
     });
   } catch (error) {
@@ -691,7 +813,7 @@ export const rejectJob = async (req, res, next) => {
         status: "rejected",
         rejectionReason: rejectionReason || "Declined by worker",
       },
-      include: { employerProfile: true },
+      include: { employer: true },
     });
 
     await notifyEmployerJobStatus(job, "rejected", "Worker declined this work ticket.");
@@ -769,15 +891,15 @@ export const cancelJob = async (req, res, next) => {
       where: { id: job.id },
       data: {
         status: "cancelled",
-        cancelledBy: req.user.id,
+        cancelledById: req.user.id,
         cancellationReason: reason,
       },
-      include: { employerProfile: true, workerProfile: true },
+      include: { employer: true, worker: true },
     });
 
     await notifyEmployerJobStatus(updatedJob, "cancelled", `Job cancelled: ${reason}`);
-    if (updatedJob.workerProfile?.userId) {
-      emitToUser(io, updatedJob.workerProfile.userId, "job:status-changed", {
+    if (updatedJob.worker?.userId) {
+      emitToUser(io, updatedJob.worker.userId, "job:status-changed", {
         jobId: updatedJob.id,
         job: formatJob(updatedJob),
         status: "cancelled",
@@ -839,22 +961,22 @@ export const deleteJob = async (req, res, next) => {
 
     const job = await prisma.job.findUnique({
       where: { id: req.params.id },
-      include: { employerProfile: true, workerProfile: true },
+      include: { employer: true, worker: true },
     });
     if (!job) return next(new AppError("Job not found", 404));
 
     if (
       req.user.role !== "admin" &&
-      job.employerProfile?.userId &&
-      job.employerProfile.userId !== req.user.id
+      job.employer?.userId &&
+      job.employer.userId !== req.user.id
     ) {
       return next(new AppError("Not authorized to delete this job", 403));
     }
 
     await prisma.job.delete({ where: { id: job.id } });
 
-    if (job.workerProfile?.userId) {
-      emitToUser(io, job.workerProfile.userId, "job:status-changed", {
+    if (job.worker?.userId) {
+      emitToUser(io, job.worker.userId, "job:status-changed", {
         jobId: job.id,
         status: "cancelled",
         message: `Job "${job.title}" was deleted by the employer.`,
@@ -997,23 +1119,119 @@ export const acknowledgePayment = async (req, res, next) => {
       });
     }
 
-    const job = await prisma.job.findUnique({ where: { id: req.params.id } });
+    const job = await prisma.job.findUnique({
+      where: { id: req.params.id },
+      include: { employer: true, worker: { include: { primarySkill: true } } },
+    });
     if (!job) return next(new AppError("Job not found", 404));
+    if (job.status !== "completed") {
+      return next(new AppError("Complete the work ticket before acknowledging payment", 400));
+    }
+
+    const isAuthorized =
+      req.user.role === "admin" ||
+      job.employer?.userId === req.user.id ||
+      job.worker?.userId === req.user.id;
+    if (!isAuthorized) {
+      return next(new AppError("Not authorized to acknowledge payment for this job", 403));
+    }
+
+    const amount = job.negotiatedPrice || job.budget || 2500;
+    const platformFee = job.platformFee ?? Math.round(amount * 0.05);
+    const workerPayout = job.workerPayout ?? amount - platformFee;
+
+    if (job.paymentAcknowledged && job.paymentStatus === "paid") {
+      return res.status(200).json({
+        status: "success",
+        message: `Payment already acknowledged (${(job.paymentMethod || method).toUpperCase()}).`,
+        data: { job: formatJob(job), platformFee, workerPayout },
+      });
+    }
+
+    const acknowledgedBy = req.user.role === "ready2work" ? "Worker" : "Employer";
+    const refTrimmed = paymentReference ? String(paymentReference).trim() : null;
+
     const updatedJob = await prisma.job.update({
       where: { id: job.id },
-      data: { paymentStatus: "paid" },
-      include: { employerProfile: true, workerProfile: { include: { primarySkill: true } } },
+      data: {
+        paymentMethod: method,
+        paymentReference: refTrimmed,
+        paymentAcknowledged: true,
+        paymentAcknowledgedAt: new Date(),
+        paymentAcknowledgedBy: acknowledgedBy,
+        paymentStatus: "paid",
+        platformFee,
+        workerPayout,
+      },
+      include: { employer: true, worker: { include: { primarySkill: true } } },
     });
+
+    const workerUserId = job.worker?.userId;
+    if (!job.payoutCredited && workerUserId) {
+      let workerWallet = await prisma.wallet.findUnique({ where: { userId: workerUserId } });
+      if (!workerWallet) {
+        workerWallet = await prisma.wallet.create({
+          data: {
+            userId: workerUserId,
+            userType: "ready2work",
+            balance: workerPayout,
+            totalEarned: workerPayout,
+          },
+        });
+      } else {
+        workerWallet = await prisma.wallet.update({
+          where: { id: workerWallet.id },
+          data: {
+            balance: { increment: workerPayout },
+            totalEarned: { increment: workerPayout },
+          },
+        });
+      }
+      await prisma.transaction.create({
+        data: {
+          walletId: workerWallet.id,
+          userId: workerUserId,
+          type: "credit",
+          amount: workerPayout,
+          description: `${method.toUpperCase()} payout acknowledged for Job ${job.jobId} (net 95% after 5% platform fee)`,
+          jobId: job.id,
+          status: "success",
+        },
+      });
+      await prisma.job.update({
+        where: { id: job.id },
+        data: { payoutCredited: true },
+      });
+    }
+
+    const msg = `Payment of ₹${amount} settled via ${method.toUpperCase()} and acknowledged by ${acknowledgedBy}.`;
+    const formatted = formatJob({ ...updatedJob, payoutCredited: true });
+    if (job.employer?.userId && job.employer.userId !== req.user.id) {
+      await createNotification({
+        userId: job.employer.userId,
+        type: "payment_acknowledged",
+        title: "Payment Acknowledged",
+        message: msg,
+        link: `/employer/track/${job.id}`,
+      });
+    }
+    if (workerUserId && workerUserId !== req.user.id) {
+      await createNotification({
+        userId: workerUserId,
+        type: "payment_acknowledged",
+        title: "Payment Acknowledged",
+        message: `${msg} ₹${workerPayout} recorded in your earnings.`,
+        link: `/worker/active-job/${job.id}`,
+      });
+    }
+
     res.status(200).json({
       status: "success",
-      message: `Payment acknowledged via ${method.toUpperCase()}`,
+      message: msg,
       data: {
-        job: {
-          ...formatJob(updatedJob),
-          paymentMethod: method,
-          paymentReference: paymentReference || null,
-          paymentAcknowledged: true,
-        },
+        job: formatted,
+        platformFee,
+        workerPayout,
       },
     });
   } catch (error) {

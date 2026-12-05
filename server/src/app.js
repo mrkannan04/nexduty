@@ -4,7 +4,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
-import connectDB from "./config/db.js";
+import connectDB, { getIsPostgresConnected } from "./config/db.js";
 import { initializeTwilio } from "./config/twilio.js";
 import { errorHandler } from "./middlewares/error.js";
 
@@ -153,7 +153,11 @@ app.use("/api/v1/notifications", notificationRoutes);
 
 // Health check
 app.get(["/health", "/api/v1/health"], (req, res) => {
-  res.status(200).json({ status: "ok", message: "NexDuty API is running" });
+  res.status(200).json({
+    status: "ok",
+    message: "NexDuty API is running",
+    dbConnected: getIsPostgresConnected(),
+  });
 });
 
 // Global Error Handler (must be last)

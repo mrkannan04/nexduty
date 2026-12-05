@@ -9,7 +9,7 @@
       "root": "server",
       "framework": "express",
       "entrypoint": "src/server.js",
-      "buildCommand": "npx prisma generate"
+      "buildCommand": "npx prisma generate && node -e \"if(process.env.DATABASE_URL){require('child_process').execSync('npx prisma db push --accept-data-loss',{stdio:'inherit'})}\""
     }
   },
   "rewrites": [
