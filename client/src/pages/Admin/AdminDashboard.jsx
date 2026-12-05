@@ -133,6 +133,19 @@ export default function AdminDashboard() {
         </motion.div>
       </motion.div>
 
+      {/* Database persistence warning on serverless deployments when DATABASE_URL is missing */}
+      {stats && stats.dbConnected === false && !import.meta.env.DEV && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex items-start gap-3 text-amber-900">
+          <AlertTriangle size={20} className="text-amber-600 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-sm space-y-1">
+            <p className="font-black">Database Not Connected (Ephemeral In-Memory Fallback Active)</p>
+            <p className="text-amber-800">
+              In Vercel production, data resets across requests unless a PostgreSQL <code>DATABASE_URL</code> (such as Neon Postgres from Vercel Storage) is added in Vercel Environment Variables and redeployed.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Stats Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((card, idx) => (

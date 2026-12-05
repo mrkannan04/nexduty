@@ -2,10 +2,10 @@ import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
   Building2, Mail, MapPin, Award, Briefcase, Shield,
-  Edit3, Camera, Save, X, Globe, FileText,
+  Edit3, Camera, Save, X, Globe, FileText, Phone,
 } from "lucide-react";
-import { useSelector } from "react-redux";
-import { selectCurrentUser } from "../../redux/slices/authSlice.js";
+import { useDispatch, useSelector } from "react-redux";
+import { selectCurrentUser, updateUser } from "../../redux/slices/authSlice.js";
 import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
@@ -19,6 +19,7 @@ const LOYALTY_COLORS = {
 };
 
 export default function EmployerProfile() {
+  const dispatch = useDispatch();
   const user = useSelector(selectCurrentUser);
   const photoInputRef = useRef(null);
 
@@ -29,7 +30,7 @@ export default function EmployerProfile() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const [formData, setFormData] = useState({
-    fullName: "", companyName: "", businessType: "",
+    fullName: "", phone: "", companyName: "", businessType: "",
     email: "", gstNumber: "", panNumber: "", website: "",
     address: { street: "", city: "", state: "", pincode: "" },
   });
@@ -41,6 +42,7 @@ export default function EmployerProfile() {
         setProfile(p);
         setFormData({
           fullName: p.fullName || "",
+          phone: p.user?.phone || user?.phone || "",
           companyName: p.companyName || "",
           businessType: p.businessType || "",
           email: p.email || "",
@@ -69,10 +71,20 @@ export default function EmployerProfile() {
   };
 
   const handleSave = async () => {
+    const phoneDigits = String(formData.phone || "").replace(/\D/g, "");
+    if (phoneDigits.length < 10) {
+      toast.error("Please enter a valid 10-digit mobile number");
+      return;
+    }
     setIsSaving(true);
     try {
       const res = await api.put("/employer/profile", formData);
       setProfile(res.data.data.profile);
+      if (res.data?.data?.user) {
+        dispatch(updateUser(res.data.data.user));
+      } else {
+        dispatch(updateUser({ phone: formData.phone, fullName: formData.fullName }));
+      }
       setIsEditing(false);
       toast.success("Profile updated successfully!");
     } catch (err) {
@@ -160,6 +172,11 @@ export default function EmployerProfile() {
             </div>
             <p className="text-gray-500 text-xs sm:text-sm">{profile?.businessType || "Business"}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
+              {(profile?.user?.phone || user?.phone) && (
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                  <Phone size={13} className="shrink-0 text-blue-500" /> {profile?.user?.phone || user?.phone}
+                </span>
+              )}
               {profile?.email && (
                 <span className="flex items-center gap-1.5 text-xs text-gray-500 break-all">
                   <Mail size={13} className="shrink-0" /> {profile.email}
@@ -211,6 +228,14 @@ export default function EmployerProfile() {
               label="Full Name / Contact Person"
               value={formData.fullName}
               onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+            />
+            <Input
+              label="Mobile Number *"
+              type="tel"
+              required
+              placeholder="+91 9876543210"
+              value={formData.phone}
+              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
             />
             <Input
               label="Company Name"

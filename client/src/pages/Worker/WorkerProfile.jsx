@@ -5,8 +5,8 @@ import {
   Camera, Edit3, Save, X, Phone, User, Heart, Clock,
   FileText, Plus, Trash2, Calendar
 } from "lucide-react";
-import { useSelector } from "react-redux";
-import { selectCurrentUser } from "../../redux/slices/authSlice.js";
+import { useDispatch, useSelector } from "react-redux";
+import { selectCurrentUser, updateUser } from "../../redux/slices/authSlice.js";
 import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
@@ -28,6 +28,7 @@ function StarRating({ rating }) {
 }
 
 export default function WorkerProfile() {
+  const dispatch = useDispatch();
   const user = useSelector(selectCurrentUser);
   const photoInputRef = useRef(null);
 
@@ -41,6 +42,8 @@ export default function WorkerProfile() {
   // Edit forms states
   const [formData, setFormData] = useState({
     fullName: "",
+    phone: "",
+    age: "",
     gender: "",
     dob: "",
     bio: "",
@@ -71,6 +74,7 @@ export default function WorkerProfile() {
         // Pre-fill edit forms
         setFormData({
           fullName: prof.fullName || "",
+          phone: prof.user?.phone || user?.phone || "",
           age: prof.age || "",
           photoUrl: prof.photoUrl || prof.photo?.url || "",
           gender: prof.gender || "",
@@ -131,6 +135,11 @@ export default function WorkerProfile() {
   };
 
   const handleSave = async () => {
+    const phoneDigits = String(formData.phone || "").replace(/\D/g, "");
+    if (phoneDigits.length < 10) {
+      toast.error("Please enter a valid 10-digit mobile number");
+      return;
+    }
     setIsSaving(true);
     try {
       const payload = {
@@ -139,6 +148,11 @@ export default function WorkerProfile() {
       };
       const res = await api.put("/worker/profile", payload);
       setProfile(res.data.data.profile);
+      if (res.data?.data?.user) {
+        dispatch(updateUser(res.data.data.user));
+      } else {
+        dispatch(updateUser({ phone: formData.phone, fullName: formData.fullName }));
+      }
       setIsEditing(false);
       toast.success("Profile updated successfully!");
     } catch (err) {
@@ -234,10 +248,17 @@ export default function WorkerProfile() {
                 <Star size={12} className="fill-white text-white" />
                 <span className="text-xs font-bold">{profile.avgRating?.toFixed(1) || "0.0"}</span>
               </div>
-              {profile.verificationStatus === "verified" && (
+              {profile.verificationStatus === "verified" ? (
                 <div className="flex items-center gap-1 bg-green-400/20 rounded-lg px-2 py-1">
                   <Shield size={12} className="text-green-200" />
-                  <span className="text-xs font-bold text-green-100">Verified</span>
+                  <span className="text-xs font-bold text-green-100">Admin Verified</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 bg-white/15 rounded-lg px-2 py-1">
+                  <Clock size={12} className="text-amber-100" />
+                  <span className="text-xs font-bold text-amber-50">
+                    {profile.verificationStatus === "rejected" ? "Rejected" : "Pending Admin Verify"}
+                  </span>
                 </div>
               )}
             </div>
@@ -273,6 +294,14 @@ export default function WorkerProfile() {
               label="Full Name"
               value={formData.fullName}
               onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+            />
+            <Input
+              label="Mobile Number *"
+              type="tel"
+              required
+              placeholder="+91 9876543210"
+              value={formData.phone}
+              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
             />
             <div className="space-y-1">
               <label className="block text-sm font-medium text-gray-700 ml-1">Gender</label>
@@ -475,6 +504,18 @@ export default function WorkerProfile() {
             <h3 className="font-bold text-gray-900 text-base">Work Details</h3>
 
             <div className="space-y-3">
+              {(profile.user?.phone || user?.phone) && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-2.5 border-b border-gray-50">
+                  <div className="flex items-center gap-2 text-gray-600">
+                    <Phone size={16} className="text-orange-400 shrink-0" />
+                    <span className="text-sm font-semibold">Mobile Number</span>
+                  </div>
+                  <span className="text-sm font-bold text-gray-900">
+                    {profile.user?.phone || user?.phone}
+                  </span>
+                </div>
+              )}
+
               {profile.primarySkill && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-2.5 border-b border-gray-50">
                   <div className="flex items-center gap-2 text-gray-600">

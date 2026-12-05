@@ -62,20 +62,23 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
   }
 
   if (!user) {
-    // If running in development, create an active dummy user for this session
+    if (process.env.NODE_ENV === "production") {
+      throw new ApiError(401, "Session expired or user not found. Please log in again.");
+    }
+    // Dev convenience fallback only when in-memory store restarted
     const roleFromToken = decodedToken?.role || "ready2work";
     user = {
       id: userId,
       _id: userId,
-      phone: "+919999999999",
+      phone: "",
       roles: ["ready2work", "give2work"],
       role: roleFromToken,
       activeRole: roleFromToken,
       isPhoneVerified: true,
       isActive: true,
       isBanned: false,
-      onboardingStepWorker: 2,
-      onboardingStepEmployer: 2,
+      onboardingStepWorker: 0,
+      onboardingStepEmployer: 0,
     };
     memoryStore.users.set(userId, user);
   }

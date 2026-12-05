@@ -1,5 +1,6 @@
 import { prisma, getIsPostgresConnected } from "../config/db.js";
 import { memoryStore } from "../utils/memoryStore.js";
+import { workerMatchesSkillOrCategory } from "../utils/skillMatcher.js";
 import { ApiError as AppError } from "../utils/ApiError.js";
 import { io } from "../server.js";
 import { emitToUser } from "../socket/socketHandlers.js";
@@ -132,21 +133,54 @@ export const createJob = async (req, res, next) => {
     let broadcastWorkerIds = [];
     if (isBroadcast) {
       const skillFilter = requiredSkill && requiredSkill !== "All Skills" ? requiredSkill : undefined;
-      let matched = memoryStore.searchWorkers({
-        skill: skillFilter,
-        ...(hasCoords ? { lat: jobLat, lng: jobLng, maxDistance: Number(maxDistanceKm) || 25 } : {}),
-        sortBy: hasCoords ? "distance" : "rating",
-        limit: 50,
-      }).workers;
 
-      // Fallback without radius cap if strict radius yielded 0 skill-matched workers
-      if (matched.length === 0 && skillFilter) {
-        matched = memoryStore.searchWorkers({ skill: skillFilter, limit: 50 }).workers;
+      if (getIsPostgresConnected()) {
+        const allDbWorkers = await prisma.workerProfile
+          .findMany({
+            where: {
+              isAvailable: true,
+              verificationStatus: { not: "rejected" },
+              user: { isBanned: false, isActive: true },
+            },
+            include: {
+              primarySkill: { select: { name: true, category: true } },
+              secondarySkills: { include: { skill: { select: { name: true, category: true } } } },
+            },
+            take: 150,
+          })
+          .catch(() => []);
+
+        let matchedDb = skillFilter
+          ? allDbWorkers.filter((w) => workerMatchesSkillOrCategory(w, skillFilter))
+          : allDbWorkers;
+
+        if (matchedDb.length === 0) {
+          matchedDb = allDbWorkers;
+        }
+        broadcastWorkerIds = matchedDb
+          .map((w) => w.userId)
+          .filter((uid) => uid && uid !== req.user.id);
       }
 
-      broadcastWorkerIds = matched
-        .map((w) => w.userId)
-        .filter((uid) => uid && uid !== req.user.id);
+      if (broadcastWorkerIds.length === 0) {
+        let matched = memoryStore.searchWorkers({
+          skill: skillFilter,
+          ...(hasCoords ? { lat: jobLat, lng: jobLng, maxDistance: Number(maxDistanceKm) || 25 } : {}),
+          sortBy: hasCoords ? "distance" : "rating",
+          limit: 50,
+        }).workers;
+
+        if (matched.length === 0 && skillFilter) {
+          matched = memoryStore.searchWorkers({ skill: skillFilter, limit: 50 }).workers;
+        }
+        if (matched.length === 0) {
+          matched = memoryStore.searchWorkers({ limit: 50 }).workers;
+        }
+
+        broadcastWorkerIds = matched
+          .map((w) => w.userId)
+          .filter((uid) => uid && uid !== req.user.id);
+      }
     }
 
     const targetWorkerUserId = workerProfile?.userId || null;
@@ -166,21 +200,14 @@ export const createJob = async (req, res, next) => {
           });
         }
 
-        // For broadcast jobs in Postgres, also look up matching nearby/available workers
+        // For broadcast jobs in Postgres, broadcastWorkerIds already resolved above; also keep fallback
         if (isBroadcast && broadcastWorkerIds.length === 0) {
-          const skillFilter = requiredSkill && requiredSkill !== "All Skills" ? requiredSkill : undefined;
           const dbWorkers = await prisma.workerProfile
             .findMany({
               where: {
                 isAvailable: true,
-                ...(skillFilter
-                  ? {
-                      OR: [
-                        { customCategory: { contains: skillFilter, mode: "insensitive" } },
-                        { primarySkill: { name: { contains: skillFilter, mode: "insensitive" } } },
-                      ],
-                    }
-                  : {}),
+                verificationStatus: { not: "rejected" },
+                user: { isBanned: false, isActive: true },
               },
               select: { userId: true },
               take: 50,
@@ -343,22 +370,29 @@ export const getJobs = async (req, res, next) => {
     }
 
     let where = {};
+    let workerProfile = null;
     if (req.user.role === "ready2work") {
-      const workerProfile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
+      workerProfile = await prisma.workerProfile.findUnique({
+        where: { userId: req.user.id },
+        include: {
+          primarySkill: { select: { name: true, category: true } },
+          secondarySkills: { include: { skill: { select: { name: true, category: true } } } },
+        },
+      });
       where = workerProfile
         ? {
             OR: [
               { workerId: workerProfile.id },
-              { isBroadcast: true, status: "pending", broadcastWorkerIds: { has: req.user.id } },
+              { isBroadcast: true, status: "pending" },
             ],
           }
-        : { isBroadcast: true, status: "pending", broadcastWorkerIds: { has: req.user.id } };
+        : { isBroadcast: true, status: "pending" };
     } else if (req.user.role === "give2work") {
       const employerProfile = await prisma.employerProfile.findUnique({ where: { userId: req.user.id } });
       if (employerProfile) where.employerId = employerProfile.id;
     }
 
-    const jobs = await prisma.job.findMany({
+    let jobs = await prisma.job.findMany({
       where,
       include: {
         worker: {
@@ -370,6 +404,22 @@ export const getJobs = async (req, res, next) => {
       },
       orderBy: { createdAt: "desc" },
     });
+
+    if (req.user.role === "ready2work") {
+      jobs = jobs.filter((j) => {
+        if (workerProfile && j.workerId === workerProfile.id) return true;
+        if (j.isBroadcast && j.status === "pending") {
+          if (Array.isArray(j.broadcastWorkerIds) && j.broadcastWorkerIds.includes(req.user.id)) {
+            return true;
+          }
+          if (workerProfile && workerProfile.isAvailable !== false) {
+            return workerMatchesSkillOrCategory(workerProfile, j.requiredSkill);
+          }
+          return true;
+        }
+        return false;
+      });
+    }
 
     res.status(200).json({
       status: "success",

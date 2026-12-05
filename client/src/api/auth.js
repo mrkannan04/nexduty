@@ -14,6 +14,7 @@ export const refreshToken = () => api.post("/auth/refresh-token");
 export const logout = () => api.post("/auth/logout");
 export const logoutAll = () => api.post("/auth/logout-all");
 export const getMe = () => api.get("/auth/me");
+export const updatePhone = (phone) => api.put("/auth/phone", { phone });
 export const updateNotificationPrefs = (data) => api.put("/auth/notification-prefs", data);
 export const saveBankAccount = (data) => api.put("/wallet/bank-account", data);
 export const deleteAccount = () => api.delete("/auth/account");

@@ -4,6 +4,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { uploadToCloudinary, deleteFromCloudinary } from "../services/cloudinary.js";
+import { applyUserPhoneUpdate } from "./authController.js";
 
 const normalizeSkillInput = async (skillInput) => {
   if (!skillInput && skillInput !== 0) return undefined;
@@ -45,6 +46,7 @@ const normalizeSkillInput = async (skillInput) => {
 // ─────────────────────────────────────────
 export const getProfile = asyncHandler(async (req, res) => {
   const includeSkills = {
+    user: { select: { phone: true, email: true } },
     primarySkill: { select: { name: true, category: true } },
     secondarySkills: { include: { skill: { select: { name: true, category: true } } } },
   };
@@ -80,7 +82,7 @@ export const getProfile = asyncHandler(async (req, res) => {
       primarySkill: null,
       secondarySkills: [],
       workTypes: [],
-      verificationStatus: "verified",
+      verificationStatus: "pending",
       isAvailable: true,
       hourlyRate: 0,
       dailyRate: 0,
@@ -98,7 +100,7 @@ export const getProfile = asyncHandler(async (req, res) => {
 // ─────────────────────────────────────────
 export const updateProfile = asyncHandler(async (req, res) => {
   const {
-    fullName, age, photoUrl, gender, dob, bio,
+    fullName, age, phone, photoUrl, gender, dob, bio,
     currentAddress, permanentAddress,
     languages, education, experienceYears,
     hourlyRate, dailyRate, monthlySalary,
@@ -106,6 +108,11 @@ export const updateProfile = asyncHandler(async (req, res) => {
     primarySkill, secondarySkill, customCategory,
     location,
   } = req.body;
+
+  let updatedUser = null;
+  if (phone !== undefined && String(phone).trim()) {
+    updatedUser = await applyUserPhoneUpdate(req.user.id, phone);
+  }
 
   const normalizedWorkTypes = Array.isArray(workTypes)
     ? workTypes
@@ -180,7 +187,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
       }),
     });
 
-    return res.status(200).json(new ApiResponse(200, { profile }, "Profile updated successfully"));
+    return res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
   }
 
   const updateData = {
@@ -240,6 +247,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
     update: updateData,
     create: { userId: req.user.id, ...updateData },
     include: {
+      user: { select: { phone: true, email: true } },
       primarySkill: { select: { name: true, category: true } },
       secondarySkills: { include: { skill: { select: { name: true, category: true } } } },
     },
@@ -268,7 +276,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
     });
   }
 
-  res.status(200).json(new ApiResponse(200, { profile }, "Profile updated successfully"));
+  res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
 });
 
 // ─────────────────────────────────────────
@@ -323,6 +331,7 @@ export const updateSkills = asyncHandler(async (req, res) => {
     where: { id: profile.id },
     data: updateData,
     include: {
+      user: { select: { phone: true, email: true } },
       primarySkill: { select: { name: true, category: true } },
       secondarySkills: { include: { skill: { select: { name: true, category: true } } } },
     },

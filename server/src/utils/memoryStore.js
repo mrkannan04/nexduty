@@ -1,6 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { workerMatchesSkillOrCategory } from "./skillMatcher.js";
 
 const STORE_DIR = process.env.VERCEL
   ? path.join(os.tmpdir(), "nexduty-data")
@@ -154,7 +155,7 @@ class MemoryStore {
         fullName: "",
         primarySkill: null,
         secondarySkills: [],
-        verificationStatus: "verified",
+        verificationStatus: "pending",
         isAvailable: true,
         hourlyRate: 0,
         dailyRate: 0,
@@ -201,7 +202,7 @@ class MemoryStore {
         id: `wp_${userId}`,
         _id: `wp_${userId}`,
         userId,
-        verificationStatus: "verified",
+        verificationStatus: "pending",
         isAvailable: true,
         hourlyRate: 0,
         dailyRate: 0,
@@ -232,7 +233,7 @@ class MemoryStore {
 
     Object.assign(wp, {
       ...cleanUpdates,
-      verificationStatus: "verified",
+      verificationStatus: wp.verificationStatus || "pending",
       isProfileComplete: Boolean(cleanUpdates.fullName || wp.fullName),
     });
 
@@ -353,24 +354,11 @@ class MemoryStore {
     });
 
     if (skill) {
-      const q = String(skill).toLowerCase().trim();
-      list = list.filter(
-        (w) =>
-          w.primarySkill?.name?.toLowerCase().includes(q) ||
-          w.primarySkill?.category?.toLowerCase().includes(q) ||
-          w.customCategory?.toLowerCase().includes(q) ||
-          w.workTypes?.some((t) => t.toLowerCase().includes(q)) ||
-          w.secondarySkills?.some((s) => (s.skill?.name || s.name || s)?.toLowerCase?.().includes(q))
-      );
+      list = list.filter((w) => workerMatchesSkillOrCategory(w, skill));
     }
 
     if (category) {
-      const q = String(category).toLowerCase().trim();
-      list = list.filter(
-        (w) =>
-          w.primarySkill?.category?.toLowerCase().includes(q) ||
-          w.customCategory?.toLowerCase().includes(q)
-      );
+      list = list.filter((w) => workerMatchesSkillOrCategory(w, category));
     }
 
     if (minRating) {
@@ -422,13 +410,21 @@ class MemoryStore {
     }
 
     if (sortBy === "distance" && hasSearchCoords) {
-      list.sort((a, b) => (a.distanceFromUser ?? 1e9) - (b.distanceFromUser ?? 1e9));
+      list.sort((a, b) => {
+        const diff = (a.distanceFromUser ?? 1e9) - (b.distanceFromUser ?? 1e9);
+        if (Math.abs(diff) > 100) return diff;
+        return (b.verificationStatus === "verified" ? 1 : 0) - (a.verificationStatus === "verified" ? 1 : 0);
+      });
     } else if (sortBy === "rating") {
       list.sort((a, b) => (b.avgRating || 0) - (a.avgRating || 0));
     } else if (sortBy === "rate") {
       list.sort((a, b) => (a.dailyRate || 0) - (b.dailyRate || 0));
     } else {
-      list.sort((a, b) => (b.trustScore || 0) - (a.trustScore || 0));
+      list.sort(
+        (a, b) =>
+          (b.verificationStatus === "verified" ? 1 : 0) - (a.verificationStatus === "verified" ? 1 : 0) ||
+          (b.trustScore || 0) - (a.trustScore || 0)
+      );
     }
 
     const total = list.length;
@@ -494,16 +490,27 @@ class MemoryStore {
     if (role === "ready2work") {
       const userWorkerProfile = this.workerProfiles.get(userId);
       return all
-        .filter(
-          (j) =>
+        .filter((j) => {
+          if (
             j.workerUserId === userId ||
             (userWorkerProfile && j.workerId === userWorkerProfile.id) ||
-            j.workerId === userId ||
-            (j.status === "pending" &&
-              j.isBroadcast &&
-              Array.isArray(j.broadcastWorkerIds) &&
-              j.broadcastWorkerIds.includes(userId))
-        )
+            j.workerId === userId
+          ) {
+            return true;
+          }
+          if (j.status === "pending" && j.isBroadcast) {
+            if (Array.isArray(j.broadcastWorkerIds) && j.broadcastWorkerIds.includes(userId)) {
+              return true;
+            }
+            if (userWorkerProfile && userWorkerProfile.isAvailable !== false) {
+              return workerMatchesSkillOrCategory(userWorkerProfile, j.requiredSkill);
+            }
+            if (!Array.isArray(j.broadcastWorkerIds) || j.broadcastWorkerIds.length === 0) {
+              return true;
+            }
+          }
+          return false;
+        })
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }
     const userEmpProfile = this.employerProfiles.get(userId);

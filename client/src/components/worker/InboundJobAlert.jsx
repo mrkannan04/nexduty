@@ -17,6 +17,8 @@ import { useSocket } from "../../hooks/useSocket.js";
 import { acceptJob, rejectJob, getJobs } from "../../api/job.js";
 import { toast } from "sonner";
 import { useNavigate } from "react-router";
+import { useSelector } from "react-redux";
+import { selectActiveRole } from "../../redux/slices/authSlice.js";
 import {
   startRingingLoop,
   stopRingingLoop,
@@ -29,6 +31,7 @@ const ORDER_TIMEOUT_SEC = 30;
 export default function InboundJobAlert() {
   const socket = useSocket();
   const navigate = useNavigate();
+  const activeRole = useSelector(selectActiveRole);
   const [incomingJob, setIncomingJob] = useState(null);
   const [isAccepting, setIsAccepting] = useState(false);
   const [timeLeft, setTimeLeft] = useState(ORDER_TIMEOUT_SEC);
@@ -92,8 +95,9 @@ export default function InboundJobAlert() {
     };
   }, [socket, isMuted]);
 
-  // Polling backup every 5s in case socket reconnected or order arrived before mount
+  // Polling backup every 3s (essential on Vercel serverless where WebSockets don't persist)
   useEffect(() => {
+    if (activeRole && activeRole !== "ready2work") return;
     const checkPendingJobs = async () => {
       try {
         const res = await getJobs();
@@ -110,9 +114,9 @@ export default function InboundJobAlert() {
     };
 
     checkPendingJobs();
-    const poll = setInterval(checkPendingJobs, 5000);
+    const poll = setInterval(checkPendingJobs, 3000);
     return () => clearInterval(poll);
-  }, []);
+  }, [activeRole]);
 
   // 30-second countdown timer like Rapido/Zomato
   useEffect(() => {

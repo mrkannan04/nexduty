@@ -22,21 +22,21 @@ const initProfile = async (userId, role) => {
     memoryStore.workerProfiles.set(userId, {
       id: `wp_${userId}`,
       userId,
-      fullName: "Verified Worker",
-      primarySkill: { name: "Electrician", category: "Services" },
-      verificationStatus: "verified",
+      fullName: "",
+      primarySkill: null,
+      verificationStatus: "pending",
       isAvailable: true,
-      hourlyRate: 400,
-      dailyRate: 2500,
+      hourlyRate: 0,
+      dailyRate: 0,
     });
   } else if (role === "give2work" && !memoryStore.employerProfiles.has(userId)) {
     memoryStore.employerProfiles.set(userId, {
       id: `ep_${userId}`,
       userId,
-      fullName: "Enterprise Employer",
-      companyName: "Prime Workforce Ltd",
+      fullName: "",
+      companyName: "",
       verificationStatus: "verified",
-      isProfileComplete: true,
+      isProfileComplete: false,
     });
   }
 
@@ -50,11 +50,11 @@ const initProfile = async (userId, role) => {
           .create({
             data: {
               userId,
-              fullName: "Verified Worker",
-              verificationStatus: "verified",
+              fullName: "",
+              verificationStatus: "pending",
               isAvailable: true,
-              dailyRate: 2500,
-              hourlyRate: 400,
+              dailyRate: 0,
+              hourlyRate: 0,
             },
           })
           .catch(() => null);
@@ -66,10 +66,10 @@ const initProfile = async (userId, role) => {
           .create({
             data: {
               userId,
-              fullName: "Enterprise Employer",
-              companyName: "Prime Workforce Ltd",
+              fullName: "",
+              companyName: "",
               verificationStatus: "verified",
-              isProfileComplete: true,
+              isProfileComplete: false,
             },
           })
           .catch(() => null);
@@ -598,6 +598,7 @@ const getMe = asyncHandler(async (req, res) => {
           isProfileComplete: true,
           isActive: true,
           isBanned: true,
+          banReason: true,
           fcmToken: true,
           lastLogin: true,
           onboardingStepWorker: true,
@@ -831,11 +832,70 @@ const submitBanAppeal = asyncHandler(async (req, res) => {
   );
 });
 
+// ─────────────────────────────────────────
+// 14. Update Mobile Number (Required in Settings / Profile)
+// ─────────────────────────────────────────
+export const normalizePhoneInput = (raw) => {
+  const digits = String(raw || "").replace(/[^\d+]/g, "").trim();
+  const numericOnly = digits.replace(/\D/g, "");
+  if (numericOnly.length < 10 || numericOnly.length > 15) return null;
+  if (digits.startsWith("+")) return digits;
+  if (numericOnly.length === 10) return `+91${numericOnly}`;
+  return `+${numericOnly}`;
+};
+
+export const applyUserPhoneUpdate = async (userId, rawPhone) => {
+  const normalized = normalizePhoneInput(rawPhone);
+  if (!normalized) {
+    throw new ApiError(400, "Please enter a valid mobile number (at least 10 digits)");
+  }
+
+  if (getIsPostgresConnected()) {
+    const existing = await prisma.user.findUnique({ where: { phone: normalized } }).catch(() => null);
+    if (existing && existing.id !== userId) {
+      throw new ApiError(409, "This mobile number is already linked to another account");
+    }
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: { phone: normalized, isPhoneVerified: true },
+    });
+    return updatedUser;
+  }
+
+  const existingMem = memoryStore.usersByPhone.get(normalized);
+  if (existingMem && existingMem.id !== userId) {
+    throw new ApiError(409, "This mobile number is already linked to another account");
+  }
+  const user = memoryStore.users.get(userId);
+  if (!user) throw new ApiError(404, "User not found");
+  if (user.phone && user.phone !== normalized) {
+    memoryStore.usersByPhone.delete(user.phone);
+  }
+  user.phone = normalized;
+  user.isPhoneVerified = true;
+  memoryStore.users.set(user.id, user);
+  memoryStore.usersByPhone.set(normalized, user);
+  const wp = memoryStore.workerProfiles.get(user.id);
+  if (wp) wp.user = { ...(wp.user || {}), phone: normalized };
+  const ep = memoryStore.employerProfiles.get(user.id);
+  if (ep) ep.user = { ...(ep.user || {}), phone: normalized };
+  memoryStore.saveToDisk();
+  return user;
+};
+
+const updatePhone = asyncHandler(async (req, res) => {
+  const updatedUser = await applyUserPhoneUpdate(req.user.id, req.body?.phone);
+  return res.status(200).json(
+    new ApiResponse(200, { user: { ...updatedUser, _id: updatedUser.id } }, "Mobile number updated successfully")
+  );
+});
+
 export {
   sendOtp,
   verifyOtp,
   adminLogin,
   submitBanAppeal,
+  updatePhone,
   setRole,
   addSecondRole,
   switchRole,

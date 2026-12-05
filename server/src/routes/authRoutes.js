@@ -4,6 +4,7 @@ import {
   verifyOtp,
   adminLogin,
   submitBanAppeal,
+  updatePhone,
   setRole,
   addSecondRole,
   switchRole,
@@ -31,6 +32,7 @@ router.post("/set-role", setRole);
 router.post("/add-role", addSecondRole);       // Add second role
 router.post("/switch-role", switchRole);       // Switch active role
 router.get("/me", getMe);                      // Get current user info
+router.put("/phone", updatePhone);               // Update mobile number
 router.post("/appeal", submitBanAppeal);
 router.put("/notification-prefs", updateNotificationPrefs);
 router.delete("/account", deleteAccount);

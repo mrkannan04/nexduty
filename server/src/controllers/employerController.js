@@ -4,6 +4,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { uploadToS3, deleteFromS3 } from "../services/awsS3.js";
+import { applyUserPhoneUpdate } from "./authController.js";
 
 // ─────────────────────────────────────────
 // GET OWN PROFILE
@@ -16,6 +17,7 @@ export const getProfile = asyncHandler(async (req, res) => {
       profile = await prisma.employerProfile.findUnique({
         where: { userId: req.user.id },
         include: {
+          user: { select: { phone: true, email: true } },
           savedWorkers: {
             include: {
               workerProfile: {
@@ -57,6 +59,18 @@ export const getProfile = asyncHandler(async (req, res) => {
     memoryStore.employerProfiles.set(req.user.id, profile);
   }
 
+  if (profile && !profile.address && (profile.street || profile.city || profile.state || profile.pincode)) {
+    profile = {
+      ...profile,
+      address: {
+        street: profile.street || "",
+        city: profile.city || "",
+        state: profile.state || "",
+        pincode: profile.pincode || "",
+      },
+    };
+  }
+
   res.status(200).json(new ApiResponse(200, { profile }, "Profile fetched successfully"));
 });
 
@@ -66,9 +80,14 @@ export const getProfile = asyncHandler(async (req, res) => {
 // ─────────────────────────────────────────
 export const updateProfile = asyncHandler(async (req, res) => {
   const {
-    fullName, contactPerson, companyName, businessType, companyType, industry, email,
+    fullName, contactPerson, phone, companyName, businessType, companyType, industry, email,
     gstNumber, panNumber, website, address,
   } = req.body;
+
+  let updatedUser = null;
+  if (phone !== undefined && String(phone).trim()) {
+    updatedUser = await applyUserPhoneUpdate(req.user.id, phone);
+  }
 
   const resolvedFullName = fullName || contactPerson;
   const resolvedBusinessType = businessType || companyType;
@@ -85,7 +104,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
       ...(website !== undefined && { website }),
       ...(address !== undefined && { address }),
     });
-    return res.status(200).json(new ApiResponse(200, { profile }, "Profile updated successfully"));
+    return res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
   }
 
   // Flag for re-verification if business-critical fields change
@@ -100,23 +119,39 @@ export const updateProfile = asyncHandler(async (req, res) => {
     ...(gstNumber !== undefined && { gstNumber }),
     ...(panNumber !== undefined && { panNumber }),
     ...(website !== undefined && { website }),
-    ...(address !== undefined && { address }),
+    ...(address?.street !== undefined && { street: address.street }),
+    ...(address?.city !== undefined && { city: address.city }),
+    ...(address?.state !== undefined && { state: address.state }),
+    ...(address?.pincode !== undefined && { pincode: address.pincode }),
     isProfileComplete: true,
     ...(needsReverification && { verificationStatus: "pending" }),
   };
 
-  const profile = await prisma.employerProfile.upsert({
+  let profile = await prisma.employerProfile.upsert({
     where: { userId: req.user.id },
     update: updateData,
     create: { userId: req.user.id, ...updateData },
+    include: { user: { select: { phone: true, email: true } } },
   });
+
+  if (profile && !profile.address) {
+    profile = {
+      ...profile,
+      address: {
+        street: profile.street || "",
+        city: profile.city || "",
+        state: profile.state || "",
+        pincode: profile.pincode || "",
+      },
+    };
+  }
 
   await prisma.user.update({
     where: { id: req.user.id },
     data: { isProfileComplete: true, onboardingStepEmployer: 2 },
   }).catch(() => null);
 
-  res.status(200).json(new ApiResponse(200, { profile }, "Profile updated successfully"));
+  res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
 });
 
 // ─────────────────────────────────────────

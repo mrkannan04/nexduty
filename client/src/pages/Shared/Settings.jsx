@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router";
 import {
-  Settings, User, Bell, Moon, Globe, Shield,
+  Settings, User, Bell, Moon, Globe, Shield, Phone,
   LogOut, Trash2, ChevronRight, RefreshCw, PlusCircle,
   Check, AlertTriangle, Landmark, MapPin,
 } from "lucide-react";
@@ -66,6 +66,8 @@ export default function SettingsPage() {
   const [bankDetails, setBankDetails] = useState({ accountNumber: "", ifsc: "", bankName: "", holder: "" });
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [isUpdatingLocation, setIsUpdatingLocation] = useState(false);
+  const [mobilePhone, setMobilePhone] = useState(user?.phone || "");
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
   const [prefs, setPrefs] = useState({
     newJob: user?.notificationPrefs?.newJob ?? true,
     payment: user?.notificationPrefs?.payment ?? true,
@@ -79,6 +81,7 @@ export default function SettingsPage() {
   const roleLabel = (r) => (r === "ready2work" ? "Worker (Find Work)" : "Employer (Hire Workers)");
 
   useEffect(() => {
+    setMobilePhone(user?.phone || "");
     setPrefs({
       newJob: user?.notificationPrefs?.newJob ?? true,
       payment: user?.notificationPrefs?.payment ?? true,
@@ -164,6 +167,29 @@ export default function SettingsPage() {
     }
   };
 
+  const handleSavePhone = async (e) => {
+    e.preventDefault();
+    const digits = mobilePhone.replace(/\D/g, "");
+    if (digits.length < 10) {
+      toast.error("Please enter a valid 10-digit mobile number");
+      return;
+    }
+    setIsSavingPhone(true);
+    try {
+      const res = await authApi.updatePhone(mobilePhone);
+      const updatedUser = res?.data?.data?.user;
+      if (updatedUser) {
+        dispatch(updateUser(updatedUser));
+        setMobilePhone(updatedUser.phone || mobilePhone);
+      }
+      toast.success("Mobile number saved!");
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to update mobile number");
+    } finally {
+      setIsSavingPhone(false);
+    }
+  };
+
   const handleSaveBankAccount = async () => {
     try {
       await authApi.saveBankAccount(bankDetails);
@@ -208,7 +234,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-2xl mx-auto">
+    <div className="space-y-6 max-w-2xl mx-auto pb-24 md:pb-8">
       {/* Header */}
       <div>
         <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2">
@@ -219,6 +245,30 @@ export default function SettingsPage() {
 
       {/* Account */}
       <SectionCard title="Account">
+        <form onSubmit={handleSavePhone} className="px-4 sm:px-6 py-4 border-b border-gray-50 space-y-2.5">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-orange-50 flex items-center justify-center shrink-0">
+              <Phone size={16} className="text-orange-500" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-gray-900">Mobile Number *</p>
+              <p className="text-xs text-gray-500">Required for job alerts, live tracking & verification</p>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="tel"
+              required
+              value={mobilePhone}
+              onChange={(e) => setMobilePhone(e.target.value)}
+              placeholder="+91 9876543210"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm text-gray-900 outline-none focus:bg-white focus:border-orange-500"
+            />
+            <Button type="submit" size="sm" isLoading={isSavingPhone} className="shrink-0">
+              Save Number
+            </Button>
+          </div>
+        </form>
         <SettingRow
           icon={User}
           label="Edit Profile"

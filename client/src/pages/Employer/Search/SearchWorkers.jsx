@@ -61,9 +61,13 @@ const WorkerCard = ({ worker, onHire, onViewProfile }) => {
                 {worker.fullName || "Worker"}
                 {worker.age ? <span className="text-xs font-medium text-gray-400 ml-1.5">• {worker.age} yrs</span> : null}
               </h4>
-              {(worker.verificationStatus === "verified" || worker.badges?.includes("Verified Worker")) && (
+              {(worker.verificationStatus === "verified" || worker.badges?.includes("Verified Worker")) ? (
                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold shrink-0">
                   <Shield size={10} /> Verified
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold shrink-0">
+                  Pending
                 </span>
               )}
             </div>
@@ -319,7 +323,13 @@ export default function SearchWorkers() {
       </div>
 
       {/* Search Bar */}
-      <div className="bg-white rounded-3xl border border-gray-100 p-4 shadow-sm">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSearch();
+        }}
+        className="bg-white rounded-3xl border border-gray-100 p-4 shadow-sm"
+      >
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="flex-1 relative">
             <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -327,7 +337,7 @@ export default function SearchWorkers() {
               list="skill-options"
               value={skill === "All Skills" ? "" : skill}
               onChange={(e) => setSkill(e.target.value || "All Skills")}
-              placeholder="Search by skill (or use voice in Hindi/English)..."
+              placeholder="Search by skill or category (e.g. Plumber, Electrician)..."
               className="w-full h-11 pl-10 pr-12 bg-gray-50 rounded-2xl border border-gray-100 text-gray-900 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-400/10 transition-all duration-200"
             />
             <button
@@ -349,14 +359,36 @@ export default function SearchWorkers() {
             </datalist>
           </div>
           <button
+            type="button"
             onClick={() => setShowFilters(!showFilters)}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border transition-all duration-200 text-sm font-medium ${showFilters ? "border-blue-500 bg-blue-50 text-blue-600" : "border-gray-200 text-gray-600 hover:border-gray-300"}`}
           >
             <SlidersHorizontal size={16} /> Filters
           </button>
-          <Button onClick={handleSearch} isLoading={isLoading} className="shadow-sm shadow-blue-500/30 whitespace-nowrap">
+          <Button type="submit" isLoading={isLoading} className="shadow-sm shadow-blue-500/30 whitespace-nowrap">
             Search
           </Button>
+        </div>
+
+        {/* Quick Category Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar">
+          {SKILL_OPTIONS.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => {
+                setSkill(opt);
+                setHasAutoSearched(false);
+              }}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors border ${
+                skill === opt
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-blue-50 hover:text-blue-600"
+              }`}
+            >
+              {opt}
+            </button>
+          ))}
         </div>
 
         {/* Expandable Filters */}
@@ -443,7 +475,7 @@ export default function SearchWorkers() {
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </form>
 
       {/* Error */}
       {error && (
@@ -467,12 +499,26 @@ export default function SearchWorkers() {
           )}
 
           {workers.length === 0 && !isLoading && !error && (
-            <div className="text-center py-20 bg-white rounded-3xl border border-gray-100">
+            <div className="text-center py-16 bg-white rounded-3xl border border-gray-100 px-4">
               <div className="text-5xl mb-4">🔍</div>
-              <h3 className="text-xl font-bold text-gray-900 mb-2">Start Your Search</h3>
-              <p className="text-gray-500 max-w-sm mx-auto">
-                Select a skill and click Search to find verified workers near your location.
+              <h3 className="text-xl font-bold text-gray-900 mb-2">No Matching Workers Found</h3>
+              <p className="text-gray-500 max-w-sm mx-auto text-sm mb-4">
+                Try selecting &ldquo;All Skills&rdquo; or clearing filters to see all available workers.
               </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSkill("All Skills");
+                  setCategory("");
+                  setMaxRate("");
+                  setMinRating(0);
+                  setMinExperience(0);
+                  setHasAutoSearched(false);
+                }}
+              >
+                Show All Workers
+              </Button>
             </div>
           )}
 

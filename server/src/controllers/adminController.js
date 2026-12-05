@@ -13,7 +13,11 @@ export const getPlatformStats = async (req, res, next) => {
   try {
     if (!getIsPostgresConnected()) {
       return res.status(200).json(
-        new ApiResponse(200, memoryStore.getAdminStats(), "Platform stats fetched successfully")
+        new ApiResponse(
+          200,
+          { ...memoryStore.getAdminStats(), dbConnected: false },
+          "Platform stats fetched successfully"
+        )
       );
     }
 
@@ -56,6 +60,7 @@ export const getPlatformStats = async (req, res, next) => {
           openComplaints,
           totalVolume,
           completedJobs,
+          dbConnected: true,
         },
         "Platform stats fetched successfully"
       )
