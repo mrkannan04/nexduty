@@ -137,10 +137,10 @@ export default function PublicWorkerProfile() {
         {/* Mild Top Banner */}
         <div className="h-24 bg-gradient-to-r from-orange-100 via-amber-50 to-blue-100 border-b border-gray-100 relative" />
 
-        <div className="p-5 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 -mt-14 sm:-mt-12 mb-4">
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 -mt-12 mb-4">
             {/* Avatar */}
-            <div className="w-24 h-24 rounded-3xl border-4 border-white shadow-lg overflow-hidden bg-gradient-to-br from-orange-100 to-amber-100 shrink-0">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl border-4 border-white shadow-lg overflow-hidden bg-gradient-to-br from-orange-100 to-amber-100 shrink-0">
               {profile.photoUrl || profile.photo?.url ? (
                 <img src={profile.photoUrl || profile.photo?.url} alt={profile.fullName} className="w-full h-full object-cover" />
               ) : (
@@ -391,11 +391,11 @@ export default function PublicWorkerProfile() {
       </AnimatePresenceWrapper>
 
       {/* Sticky Hire Button */}
-      <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40">
+      <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] sm:w-auto max-w-sm">
         <Button
           size="lg"
           onClick={handleHire}
-          className="shadow-xl shadow-orange-500/30 px-8 whitespace-nowrap"
+          className="w-full sm:w-auto shadow-xl shadow-orange-500/30 px-6 sm:px-8 justify-center"
         >
           <Zap size={18} /> Hire {profile.fullName?.split(" ")[0] || "Worker"} Now
           <ChevronRight size={18} />

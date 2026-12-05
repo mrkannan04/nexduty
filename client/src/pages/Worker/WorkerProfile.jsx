@@ -165,16 +165,16 @@ export default function WorkerProfile() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 pb-8">
+    <div className="max-w-2xl mx-auto space-y-5 sm:space-y-6 pb-24 md:pb-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-gray-900 font-sans">My Profile</h1>
-          <p className="text-gray-500 text-sm mt-1">Manage your public worker profile and preferences.</p>
+          <h1 className="text-xl sm:text-2xl font-black text-gray-900 font-sans">My Profile</h1>
+          <p className="text-gray-500 text-xs sm:text-sm mt-0.5">Manage your public worker profile and preferences.</p>
         </div>
-        <div>
+        <div className="self-start sm:self-auto">
           {isEditing ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)}>
                 <X size={15} /> Cancel
               </Button>
@@ -191,17 +191,17 @@ export default function WorkerProfile() {
       </div>
 
       {/* Profile Card */}
-      <div className="bg-gradient-to-br from-orange-500 to-amber-500 rounded-3xl p-6 text-white shadow-lg shadow-orange-500/20 relative overflow-hidden">
-        <div className="absolute -right-8 -bottom-8 opacity-10">
+      <div className="bg-gradient-to-br from-orange-500 to-amber-500 rounded-3xl p-4 sm:p-6 text-white shadow-lg shadow-orange-500/20 relative overflow-hidden">
+        <div className="absolute -right-8 -bottom-8 opacity-10 pointer-events-none">
           <Award size={160} />
         </div>
-        <div className="relative z-10 flex items-center gap-5">
-          <div className="relative">
-            <div className="w-20 h-20 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center overflow-hidden border-2 border-white/30">
+        <div className="relative z-10 flex items-center gap-3.5 sm:gap-5">
+          <div className="relative shrink-0">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center overflow-hidden border-2 border-white/30">
               {profile.photoUrl || profile.photo?.url ? (
                 <img src={profile.photoUrl || profile.photo?.url} alt="Profile" className="w-full h-full object-cover" />
               ) : (
-                <span className="text-3xl font-black text-white">{profile.fullName ? profile.fullName[0].toUpperCase() : user?.phone?.slice(-1) || "W"}</span>
+                <span className="text-2xl sm:text-3xl font-black text-white">{profile.fullName ? profile.fullName[0].toUpperCase() : user?.phone?.slice(-1) || "W"}</span>
               )}
             </div>
             <button
@@ -224,9 +224,12 @@ export default function WorkerProfile() {
             />
           </div>
           <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-black truncate">{profile.fullName || "Your Name"}</h2>
-            <p className="text-orange-100 text-sm font-semibold mt-0.5">Level {profile.level} Worker</p>
-            <div className="flex items-center gap-2 mt-2">
+            <h2 className="text-lg sm:text-xl font-black truncate">{profile.fullName || "Your Name"}</h2>
+            <p className="text-orange-100 text-xs sm:text-sm font-semibold mt-0.5">
+              Level {profile.level || 1} Worker
+              {profile.primarySkill?.name ? ` • ${profile.primarySkill.name}` : ""}
+            </p>
+            <div className="flex items-center flex-wrap gap-2 mt-2">
               <div className="flex items-center gap-1 bg-white/15 rounded-lg px-2 py-1">
                 <Star size={12} className="fill-white text-white" />
                 <span className="text-xs font-bold">{profile.avgRating?.toFixed(1) || "0.0"}</span>
@@ -242,14 +245,14 @@ export default function WorkerProfile() {
         </div>
 
         {/* Stats Row */}
-        <div className="grid grid-cols-3 gap-3 mt-5">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-5">
           {[
             { label: "Jobs Done", value: profile.totalJobsCompleted || 0 },
             { label: "Trust Score", value: `${profile.trustScore || 0}%` },
             { label: "XP Points", value: profile.xpPoints || 0 },
           ].map((stat) => (
-            <div key={stat.label} className="bg-white/15 backdrop-blur-sm rounded-2xl p-3 text-center border border-white/20">
-              <span className="block text-xl font-black">{stat.value}</span>
+            <div key={stat.label} className="bg-white/15 backdrop-blur-sm rounded-2xl p-2.5 sm:p-3 text-center border border-white/20">
+              <span className="block text-lg sm:text-xl font-black">{stat.value}</span>
               <span className="text-[10px] text-orange-100 font-bold uppercase tracking-wider">{stat.label}</span>
             </div>
           ))}
@@ -261,11 +264,11 @@ export default function WorkerProfile() {
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-3xl border border-gray-100 p-6 space-y-6"
+          className="bg-white rounded-3xl border border-gray-100 p-4 sm:p-6 space-y-5 sm:space-y-6"
         >
           <h3 className="text-lg font-black text-gray-900">Edit Details</h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Full Name"
               value={formData.fullName}
@@ -286,22 +289,31 @@ export default function WorkerProfile() {
             </div>
           </div>
 
-      <div className="space-y-1">
-        <label className="block text-sm font-medium text-gray-700 ml-1">Primary Skill</label>
-        <select
-          value={formData.primarySkill}
-          onChange={(e) => setFormData({ ...formData, primarySkill: e.target.value })}
-          className="w-full h-[46px] px-4 bg-gray-50 border border-gray-200 rounded-2xl text-gray-900 outline-none focus:bg-white focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition-all duration-200"
-        >
-          <option value="">Select Primary Skill</option>
-          {SKILL_CATEGORIES.map((skill) => (
-            <option key={skill} value={skill}>{skill}</option>
-          ))}
-        </select>
-      </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label className="block text-sm font-medium text-gray-700 ml-1">Primary Skill</label>
+              <select
+                value={formData.primarySkill}
+                onChange={(e) => setFormData({ ...formData, primarySkill: e.target.value })}
+                className="w-full h-[46px] px-4 bg-gray-50 border border-gray-200 rounded-2xl text-gray-900 outline-none focus:bg-white focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition-all duration-200"
+              >
+                <option value="">Select Primary Skill</option>
+                {SKILL_CATEGORIES.map((skill) => (
+                  <option key={skill} value={skill}>{skill}</option>
+                ))}
+              </select>
+            </div>
+            <Input
+              label="Age"
+              type="number"
+              value={formData.age || ""}
+              onChange={(e) => setFormData({ ...formData, age: e.target.value })}
+            />
+          </div>
+
           <div className="pt-4 border-t border-gray-100">
             <h4 className="font-bold text-gray-900 mb-3">Rates (₹)</h4>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Input
                 label="Hourly"
                 type="number"
@@ -381,12 +393,12 @@ export default function WorkerProfile() {
                 </span>
               ))}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 value={tempLang}
                 onChange={(e) => setTempLang(e.target.value)}
                 placeholder="e.g. English"
-                className="flex-1 px-4 py-2 border border-gray-200 rounded-xl text-sm outline-none"
+                className="flex-1 min-w-0 px-4 py-2.5 border border-gray-200 rounded-xl text-sm outline-none"
               />
               <button
                 type="button"
@@ -396,7 +408,7 @@ export default function WorkerProfile() {
                     setTempLang("");
                   }
                 }}
-                className="px-4 py-2 bg-orange-500 text-white rounded-xl text-xs font-bold"
+                className="px-4 py-2.5 bg-orange-500 text-white rounded-xl text-xs font-bold shrink-0"
               >
                 Add Language
               </button>
@@ -424,12 +436,12 @@ export default function WorkerProfile() {
                 </span>
               ))}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 value={tempSkill}
                 onChange={(e) => setTempSkill(e.target.value)}
                 placeholder="e.g. Electrician, Driving"
-                className="flex-1 px-4 py-2 border border-gray-200 rounded-xl text-sm outline-none"
+                className="flex-1 min-w-0 px-4 py-2.5 border border-gray-200 rounded-xl text-sm outline-none"
               />
               <button
                 type="button"
@@ -439,25 +451,34 @@ export default function WorkerProfile() {
                     setTempSkill("");
                   }
                 }}
-                className="px-4 py-2 bg-blue-500 text-white rounded-xl text-xs font-bold"
+                className="px-4 py-2.5 bg-blue-500 text-white rounded-xl text-xs font-bold shrink-0"
               >
                 Add Skill
               </button>
             </div>
+          </div>
+
+          <div className="pt-4 border-t border-gray-100 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)} className="w-full sm:w-auto">
+              <X size={15} /> Cancel
+            </Button>
+            <Button size="sm" isLoading={isSaving} onClick={handleSave} className="w-full sm:w-auto">
+              <Save size={15} /> Save Changes
+            </Button>
           </div>
         </motion.div>
       ) : (
         /* Read View */
         <>
           {/* Skills & Details */}
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 space-y-4">
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-4 sm:p-5 space-y-4">
             <h3 className="font-bold text-gray-900 text-base">Work Details</h3>
 
             <div className="space-y-3">
               {profile.primarySkill && (
-                <div className="flex items-center justify-between py-2.5 border-b border-gray-50">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-2.5 border-b border-gray-50">
                   <div className="flex items-center gap-2 text-gray-600">
-                    <Briefcase size={16} className="text-orange-400" />
+                    <Briefcase size={16} className="text-orange-400 shrink-0" />
                     <span className="text-sm font-semibold">Primary Skill</span>
                   </div>
                   <span className="text-sm font-bold text-gray-900 capitalize">
@@ -467,12 +488,12 @@ export default function WorkerProfile() {
               )}
 
               {(profile.secondarySkills?.length > 0 || profile.customCategory) && (
-                <div className="flex items-start justify-between py-2.5 border-b border-gray-50">
-                  <div className="flex items-center gap-2 text-gray-600 mt-1">
-                    <Briefcase size={16} className="text-blue-400" />
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 py-2.5 border-b border-gray-50">
+                  <div className="flex items-center gap-2 text-gray-600">
+                    <Briefcase size={16} className="text-blue-400 shrink-0" />
                     <span className="text-sm font-semibold">Secondary Skills</span>
                   </div>
-                  <div className="flex flex-wrap gap-1 justify-end max-w-[60%]">
+                  <div className="flex flex-wrap gap-1 sm:justify-end sm:max-w-[60%]">
                     {(profile.secondarySkills || []).map((s, idx) => {
                       const label = s?.skill?.name || s?.name || s;
                       return (
@@ -491,9 +512,9 @@ export default function WorkerProfile() {
               )}
 
               {(profile.workTypes?.length > 0 || profile.workType?.length > 0) && (
-                <div className="flex items-start justify-between py-2.5 border-b border-gray-50">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 py-2.5 border-b border-gray-50">
                   <span className="text-sm font-semibold text-gray-600">Nature of Work</span>
-                  <div className="flex flex-wrap gap-1 justify-end max-w-[60%]">
+                  <div className="flex flex-wrap gap-1 sm:justify-end sm:max-w-[60%]">
                     {(profile.workTypes || profile.workType || []).map((wt) => (
                       <span key={wt} className="px-2 py-0.5 bg-amber-50 text-amber-700 text-[10px] font-bold rounded-lg">
                         {wt}
@@ -524,14 +545,14 @@ export default function WorkerProfile() {
                 </div>
               )}
 
-              {profile.location?.address && (
-                <div className="flex items-center justify-between py-2.5">
+              {(profile.location?.address || profile.locationAddress) && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-2.5">
                   <div className="flex items-center gap-2 text-gray-600">
-                    <MapPin size={16} className="text-orange-400" />
+                    <MapPin size={16} className="text-orange-400 shrink-0" />
                     <span className="text-sm font-semibold">Location</span>
                   </div>
-                  <span className="text-sm font-bold text-gray-900 text-right max-w-[60%] truncate">
-                    {profile.location.address}
+                  <span className="text-xs sm:text-sm font-bold text-gray-900 sm:text-right sm:max-w-[60%] break-words">
+                    {profile.location?.address || profile.locationAddress}
                   </span>
                 </div>
               )}
@@ -545,9 +566,9 @@ export default function WorkerProfile() {
           </div>
 
           {/* Languages & Emergency Contact */}
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 space-y-4">
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-4 sm:p-5 space-y-4">
             <h3 className="font-bold text-gray-900 text-base">Languages & Contacts</h3>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <p className="text-xs text-gray-400 font-bold uppercase tracking-wider mb-2">Languages Known</p>
                 <div className="flex flex-wrap gap-1.5">

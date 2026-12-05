@@ -91,28 +91,28 @@ export default function EmployerProfile() {
   const loyaltyTier = profile?.loyaltyTier || "bronze";
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto">
+    <div className="space-y-5 sm:space-y-6 max-w-3xl mx-auto pb-24 md:pb-8">
       {/* Header Card */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-white rounded-3xl border border-gray-100 overflow-hidden"
+        className="bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-sm"
       >
         {/* Cover */}
-        <div className="h-32 bg-gradient-to-r from-gray-900 via-gray-800 to-gray-900 relative">
+        <div className="h-24 sm:h-32 bg-gradient-to-r from-gray-900 via-gray-800 to-gray-900 relative">
           <div className="absolute inset-0 bg-gradient-to-br from-orange-500/20 to-amber-500/10" />
         </div>
 
-        <div className="px-6 pb-6">
-          <div className="flex items-end justify-between -mt-12 mb-4">
+        <div className="px-4 sm:px-6 pb-5 sm:pb-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 -mt-10 sm:-mt-12 mb-4">
             {/* Avatar */}
-            <div className="relative">
-              <div className="w-24 h-24 rounded-3xl border-4 border-white shadow-xl overflow-hidden bg-gradient-to-br from-orange-100 to-orange-200">
-                {profile?.photo?.url ? (
-                  <img src={profile.photo.url} alt="Company" className="w-full h-full object-cover" />
+            <div className="relative self-start">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl border-4 border-white shadow-xl overflow-hidden bg-gradient-to-br from-orange-100 to-orange-200">
+                {profile?.photo?.url || profile?.photoUrl ? (
+                  <img src={profile.photo?.url || profile.photoUrl} alt="Company" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center font-black text-3xl text-orange-400">
-                    {profile?.companyName?.[0]?.toUpperCase() || profile?.fullName?.[0]?.toUpperCase() || <Building2 size={36} />}
+                  <div className="w-full h-full flex items-center justify-center font-black text-2xl sm:text-3xl text-orange-400">
+                    {profile?.companyName?.[0]?.toUpperCase() || profile?.fullName?.[0]?.toUpperCase() || <Building2 size={32} />}
                   </div>
                 )}
               </div>
@@ -130,7 +130,7 @@ export default function EmployerProfile() {
             </div>
 
             {/* Edit toggle */}
-            <div className="flex gap-2 mt-12">
+            <div className="flex flex-wrap gap-2 sm:mt-12">
               {isEditing ? (
                 <>
                   <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)}>
@@ -150,29 +150,29 @@ export default function EmployerProfile() {
 
           {/* Info */}
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <h2 className="text-2xl font-black text-gray-900">
+            <div className="flex items-center flex-wrap gap-2">
+              <h2 className="text-xl sm:text-2xl font-black text-gray-900 break-words">
                 {profile?.companyName || profile?.fullName || "Your Company"}
               </h2>
               {profile?.verificationStatus === "verified" && (
-                <Shield size={20} className="text-green-500 fill-green-500" />
+                <Shield size={18} className="text-green-500 fill-green-500 shrink-0" />
               )}
             </div>
-            <p className="text-gray-500 text-sm">{profile?.businessType || "Business"}</p>
-            <div className="flex flex-wrap items-center gap-3 mt-2">
+            <p className="text-gray-500 text-xs sm:text-sm">{profile?.businessType || "Business"}</p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
               {profile?.email && (
-                <span className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <Mail size={13} /> {profile.email}
+                <span className="flex items-center gap-1.5 text-xs text-gray-500 break-all">
+                  <Mail size={13} className="shrink-0" /> {profile.email}
                 </span>
               )}
               {profile?.address?.city && (
                 <span className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <MapPin size={13} /> {profile.address.city}, {profile.address.state}
+                  <MapPin size={13} className="shrink-0" /> {profile.address.city}, {profile.address.state}
                 </span>
               )}
               {profile?.website && (
-                <span className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <Globe size={13} />
+                <span className="flex items-center gap-1.5 text-xs text-gray-500 break-all">
+                  <Globe size={13} className="shrink-0" />
                   <a href={profile.website} target="_blank" rel="noopener noreferrer" className="text-orange-500 hover:underline">
                     {profile.website.replace(/^https?:\/\//, "")}
                   </a>
@@ -182,15 +182,15 @@ export default function EmployerProfile() {
           </div>
 
           {/* Stats */}
-          <div className="grid grid-cols-3 gap-4 mt-6 pt-6 border-t border-gray-50">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 mt-5 pt-5 border-t border-gray-50">
             {[
               { label: "Jobs Posted", value: profile?.totalJobsPosted || 0 },
-              { label: "Jobs Completed", value: profile?.totalJobsCompleted || 0 },
+              { label: "Completed", value: profile?.totalJobsCompleted || 0 },
               { label: "Loyalty Tier", value: <span className={`font-black bg-gradient-to-r ${LOYALTY_COLORS[loyaltyTier]} bg-clip-text text-transparent capitalize`}>{loyaltyTier}</span> },
             ].map((s) => (
-              <div key={s.label} className="text-center">
-                <div className="text-2xl font-black text-gray-900">{s.value}</div>
-                <div className="text-xs text-gray-500 mt-0.5">{s.label}</div>
+              <div key={s.label} className="text-center bg-gray-50/70 rounded-2xl py-2.5 px-1.5">
+                <div className="text-lg sm:text-2xl font-black text-gray-900">{s.value}</div>
+                <div className="text-[11px] sm:text-xs text-gray-500 mt-0.5 font-medium">{s.label}</div>
               </div>
             ))}
           </div>
@@ -202,7 +202,7 @@ export default function EmployerProfile() {
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-3xl border border-gray-100 p-6 space-y-5"
+          className="bg-white rounded-3xl border border-gray-100 p-4 sm:p-6 space-y-5"
         >
           <h3 className="text-lg font-black text-gray-900">Edit Details</h3>
 
@@ -266,6 +266,15 @@ export default function EmployerProfile() {
             <Shield size={14} className="mt-0.5 shrink-0" />
             Changing GST Number or Business Type will require re-verification by admin.
           </div>
+
+          <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)} className="w-full sm:w-auto">
+              <X size={15} /> Cancel
+            </Button>
+            <Button size="sm" isLoading={isSaving} onClick={handleSave} className="w-full sm:w-auto">
+              <Save size={15} /> Save Changes
+            </Button>
+          </div>
         </motion.div>
       )}
 
@@ -274,19 +283,19 @@ export default function EmployerProfile() {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-3xl border border-gray-100 p-6"
+          className="bg-white rounded-3xl border border-gray-100 p-4 sm:p-6"
         >
           <h3 className="text-lg font-black text-gray-900 mb-4 flex items-center gap-2">
             <Award size={20} className="text-orange-500" /> Saved Workers
           </h3>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-            {profile.savedWorkers.map((w) => (
-              <div key={w._id} className="p-3 bg-gray-50 rounded-2xl border border-gray-100">
-                <div className="flex items-center gap-2 mb-1">
-                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold overflow-hidden">
-                    {w.photo?.url ? <img src={w.photo.url} className="w-full h-full object-cover" /> : (w.fullName?.slice(0, 2) || "W")}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {profile.savedWorkers.map((w, idx) => (
+              <div key={w.id || w._id || idx} className="p-3 bg-gray-50 rounded-2xl border border-gray-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold overflow-hidden shrink-0">
+                    {w.photo?.url || w.photoUrl ? <img src={w.photo?.url || w.photoUrl} alt={w.fullName || "Worker"} className="w-full h-full object-cover" /> : (w.fullName?.slice(0, 2) || "W")}
                   </div>
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-gray-900 truncate">{w.fullName || "Worker"}</p>
                     <p className="text-[10px] text-gray-500">★ {w.avgRating?.toFixed(1) || "New"}</p>
                   </div>
