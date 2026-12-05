@@ -1,0 +1,301 @@
+import { useState, useEffect, useRef } from "react";
+import { motion } from "framer-motion";
+import {
+  Building2, Mail, MapPin, Award, Briefcase, Shield,
+  Edit3, Camera, Save, X, Globe, FileText,
+} from "lucide-react";
+import { useSelector } from "react-redux";
+import { selectCurrentUser } from "../../redux/slices/authSlice.js";
+import { toast } from "sonner";
+import api from "../../api/axios.js";
+import Button from "../../components/common/Button.jsx";
+import Input from "../../components/common/Input.jsx";
+
+const LOYALTY_COLORS = {
+  bronze: "from-amber-600 to-amber-700",
+  silver: "from-gray-400 to-gray-500",
+  gold: "from-yellow-400 to-yellow-600",
+  platinum: "from-purple-400 to-purple-600",
+};
+
+export default function EmployerProfile() {
+  const user = useSelector(selectCurrentUser);
+  const photoInputRef = useRef(null);
+
+  const [profile, setProfile] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+
+  const [formData, setFormData] = useState({
+    fullName: "", companyName: "", businessType: "",
+    email: "", gstNumber: "", panNumber: "", website: "",
+    address: { street: "", city: "", state: "", pincode: "" },
+  });
+
+  useEffect(() => {
+    api.get("/employer/profile")
+      .then((res) => {
+        const p = res.data.data.profile;
+        setProfile(p);
+        setFormData({
+          fullName: p.fullName || "",
+          companyName: p.companyName || "",
+          businessType: p.businessType || "",
+          email: p.email || "",
+          gstNumber: p.gstNumber || "",
+          panNumber: p.panNumber || "",
+          website: p.website || "",
+          address: p.address || { street: "", city: "", state: "", pincode: "" },
+        });
+      })
+      .catch(() => toast.error("Failed to load employer profile"))
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("photo", file);
+    setIsUploadingPhoto(true);
+    try {
+      const res = await api.post("/employer/photo", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      setProfile((prev) => ({ ...prev, photo: res.data.data.photo }));
+      toast.success("Company photo updated!");
+    } catch { toast.error("Photo upload failed"); }
+    finally { setIsUploadingPhoto(false); }
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      const res = await api.put("/employer/profile", formData);
+      setProfile(res.data.data.profile);
+      setIsEditing(false);
+      toast.success("Profile updated successfully!");
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to update profile");
+    } finally { setIsSaving(false); }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center items-center min-h-[50vh]">
+        <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  const loyaltyTier = profile?.loyaltyTier || "bronze";
+
+  return (
+    <div className="space-y-6 max-w-3xl mx-auto">
+      {/* Header Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="bg-white rounded-3xl border border-gray-100 overflow-hidden"
+      >
+        {/* Cover */}
+        <div className="h-32 bg-gradient-to-r from-gray-900 via-gray-800 to-gray-900 relative">
+          <div className="absolute inset-0 bg-gradient-to-br from-orange-500/20 to-amber-500/10" />
+        </div>
+
+        <div className="px-6 pb-6">
+          <div className="flex items-end justify-between -mt-12 mb-4">
+            {/* Avatar */}
+            <div className="relative">
+              <div className="w-24 h-24 rounded-3xl border-4 border-white shadow-xl overflow-hidden bg-gradient-to-br from-orange-100 to-orange-200">
+                {profile?.photo?.url ? (
+                  <img src={profile.photo.url} alt="Company" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center font-black text-3xl text-orange-400">
+                    {profile?.companyName?.[0]?.toUpperCase() || profile?.fullName?.[0]?.toUpperCase() || <Building2 size={36} />}
+                  </div>
+                )}
+              </div>
+              <button
+                onClick={() => photoInputRef.current?.click()}
+                disabled={isUploadingPhoto}
+                className="absolute -bottom-1 -right-1 w-8 h-8 rounded-xl bg-orange-500 border-2 border-white flex items-center justify-center hover:bg-orange-600 transition-colors"
+              >
+                {isUploadingPhoto
+                  ? <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  : <Camera size={14} className="text-white" />
+                }
+              </button>
+              <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
+            </div>
+
+            {/* Edit toggle */}
+            <div className="flex gap-2 mt-12">
+              {isEditing ? (
+                <>
+                  <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)}>
+                    <X size={15} /> Cancel
+                  </Button>
+                  <Button size="sm" isLoading={isSaving} onClick={handleSave}>
+                    <Save size={15} /> Save Changes
+                  </Button>
+                </>
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => setIsEditing(true)}>
+                  <Edit3 size={15} /> Edit Profile
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Info */}
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <h2 className="text-2xl font-black text-gray-900">
+                {profile?.companyName || profile?.fullName || "Your Company"}
+              </h2>
+              {profile?.verificationStatus === "verified" && (
+                <Shield size={20} className="text-green-500 fill-green-500" />
+              )}
+            </div>
+            <p className="text-gray-500 text-sm">{profile?.businessType || "Business"}</p>
+            <div className="flex flex-wrap items-center gap-3 mt-2">
+              {profile?.email && (
+                <span className="flex items-center gap-1.5 text-xs text-gray-500">
+                  <Mail size={13} /> {profile.email}
+                </span>
+              )}
+              {profile?.address?.city && (
+                <span className="flex items-center gap-1.5 text-xs text-gray-500">
+                  <MapPin size={13} /> {profile.address.city}, {profile.address.state}
+                </span>
+              )}
+              {profile?.website && (
+                <span className="flex items-center gap-1.5 text-xs text-gray-500">
+                  <Globe size={13} />
+                  <a href={profile.website} target="_blank" rel="noopener noreferrer" className="text-orange-500 hover:underline">
+                    {profile.website.replace(/^https?:\/\//, "")}
+                  </a>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Stats */}
+          <div className="grid grid-cols-3 gap-4 mt-6 pt-6 border-t border-gray-50">
+            {[
+              { label: "Jobs Posted", value: profile?.totalJobsPosted || 0 },
+              { label: "Jobs Completed", value: profile?.totalJobsCompleted || 0 },
+              { label: "Loyalty Tier", value: <span className={`font-black bg-gradient-to-r ${LOYALTY_COLORS[loyaltyTier]} bg-clip-text text-transparent capitalize`}>{loyaltyTier}</span> },
+            ].map((s) => (
+              <div key={s.label} className="text-center">
+                <div className="text-2xl font-black text-gray-900">{s.value}</div>
+                <div className="text-xs text-gray-500 mt-0.5">{s.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Edit Form */}
+      {isEditing && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-white rounded-3xl border border-gray-100 p-6 space-y-5"
+        >
+          <h3 className="text-lg font-black text-gray-900">Edit Details</h3>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Input
+              label="Full Name / Contact Person"
+              value={formData.fullName}
+              onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+            />
+            <Input
+              label="Company Name"
+              value={formData.companyName}
+              onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
+            />
+            <Input
+              label="Business Type"
+              value={formData.businessType}
+              onChange={(e) => setFormData({ ...formData, businessType: e.target.value })}
+            />
+            <Input
+              label="Email"
+              type="email"
+              value={formData.email}
+              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+            />
+            <Input
+              label="GST Number (optional)"
+              value={formData.gstNumber}
+              onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value })}
+            />
+            <Input
+              label="PAN Number (optional)"
+              value={formData.panNumber}
+              onChange={(e) => setFormData({ ...formData, panNumber: e.target.value })}
+            />
+            <Input
+              label="Website (optional)"
+              value={formData.website}
+              onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+            />
+          </div>
+
+          {/* Address */}
+          <div>
+            <label className="text-sm font-bold text-gray-700 block mb-3">Address</label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {["street", "city", "state", "pincode"].map((f) => (
+                <Input
+                  key={f}
+                  label={f.charAt(0).toUpperCase() + f.slice(1)}
+                  value={formData.address[f]}
+                  onChange={(e) =>
+                    setFormData({ ...formData, address: { ...formData.address, [f]: e.target.value } })
+                  }
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="p-3 bg-amber-50 rounded-2xl text-xs text-amber-700 flex items-start gap-2">
+            <Shield size={14} className="mt-0.5 shrink-0" />
+            Changing GST Number or Business Type will require re-verification by admin.
+          </div>
+        </motion.div>
+      )}
+
+      {/* Saved Workers */}
+      {profile?.savedWorkers?.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-white rounded-3xl border border-gray-100 p-6"
+        >
+          <h3 className="text-lg font-black text-gray-900 mb-4 flex items-center gap-2">
+            <Award size={20} className="text-orange-500" /> Saved Workers
+          </h3>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            {profile.savedWorkers.map((w) => (
+              <div key={w._id} className="p-3 bg-gray-50 rounded-2xl border border-gray-100">
+                <div className="flex items-center gap-2 mb-1">
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold overflow-hidden">
+                    {w.photo?.url ? <img src={w.photo.url} className="w-full h-full object-cover" /> : (w.fullName?.slice(0, 2) || "W")}
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-gray-900 truncate">{w.fullName || "Worker"}</p>
+                    <p className="text-[10px] text-gray-500">★ {w.avgRating?.toFixed(1) || "New"}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+}
