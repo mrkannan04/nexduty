@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { MapPin, Navigation, Camera, User } from "lucide-react";
 import { toast } from "sonner";
 import Input from "../../../components/common/Input.jsx";
+import { resolveProfileImageUrl } from "../../../utils/imageUrl.js";
 
 export default function StepPersonal({ data, updateData }) {
   const [isDetecting, setIsDetecting] = useState(false);
@@ -112,10 +113,11 @@ export default function StepPersonal({ data, updateData }) {
       {/* Profile Picture URL + Live Preview */}
       <div className="p-4 bg-orange-50/60 border border-orange-100 rounded-2xl flex flex-col sm:flex-row items-center gap-4">
         <div className="w-16 h-16 rounded-2xl bg-white border border-orange-200 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
-          {data.photoUrl ? (
+          {resolveProfileImageUrl(data.photoUrl) ? (
             <img
-              src={data.photoUrl}
+              src={resolveProfileImageUrl(data.photoUrl)}
               alt="Profile preview"
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
               onError={(e) => { e.currentTarget.style.display = "none"; }}
             />
@@ -125,12 +127,12 @@ export default function StepPersonal({ data, updateData }) {
         </div>
         <div className="flex-1 w-full">
           <Input
-            label="Profile Photo Link (URL)"
+            label="Profile Photo Link (Unsplash / Google Drive / Direct URL)"
             name="photoUrl"
             value={data.photoUrl || ""}
             onChange={handleChange}
             icon={<Camera size={16} />}
-            placeholder="https://example.com/your-photo.jpg (optional)"
+            placeholder="https://images.unsplash.com/... or Google Drive share link (optional)"
           />
         </div>
       </div>

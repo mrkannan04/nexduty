@@ -25,7 +25,11 @@ const app = express();
 app.set("trust proxy", 1); // Required behind Vercel reverse proxy for rate limiting & req.ip
 
 // Security Middlewares
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
 const allowedOrigins = [
   process.env.CLIENT_URL,
   process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,

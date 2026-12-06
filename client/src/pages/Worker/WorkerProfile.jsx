@@ -12,6 +12,7 @@ import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
 import Input from "../../components/common/Input.jsx";
 import { SKILL_CATEGORIES } from "../../utils/constants.js";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 function StarRating({ rating }) {
   return (
@@ -244,8 +245,11 @@ export default function WorkerProfile() {
 
   if (!profile) {
     return (
-      <div className="text-center py-20 bg-white rounded-3xl border border-gray-100">
-        <p className="text-gray-500">Failed to load profile details.</p>
+      <div className="text-center py-16 px-4 bg-white rounded-3xl border border-gray-100 space-y-3">
+        <p className="text-gray-600 font-semibold">Failed to load profile details.</p>
+        <Button size="sm" onClick={() => { setIsLoading(true); fetchProfileAndReviews(); }}>
+          Retry Loading Profile
+        </Button>
       </div>
     );
   }
@@ -284,8 +288,13 @@ export default function WorkerProfile() {
         <div className="relative z-10 flex items-center gap-3.5 sm:gap-5">
           <div className="relative shrink-0">
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center overflow-hidden border-2 border-white/30">
-              {profile.photoUrl || profile.photo?.url ? (
-                <img src={profile.photoUrl || profile.photo?.url} alt="Profile" className="w-full h-full object-cover" />
+              {resolveProfileImageUrl(profile.photoUrl || profile.photo?.url) ? (
+                <img
+                  src={resolveProfileImageUrl(profile.photoUrl || profile.photo?.url)}
+                  alt="Profile"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <span className="text-2xl sm:text-3xl font-black text-white">{profile.fullName ? profile.fullName[0].toUpperCase() : user?.phone?.slice(-1) || "W"}</span>
               )}
@@ -360,6 +369,29 @@ export default function WorkerProfile() {
           className="bg-white rounded-3xl border border-gray-100 p-4 sm:p-6 space-y-5 sm:space-y-6"
         >
           <h3 className="text-lg font-black text-gray-900">Edit Details</h3>
+
+          <div className="p-3.5 bg-orange-50/60 border border-orange-100 rounded-2xl flex flex-col sm:flex-row items-center gap-3.5">
+            <div className="w-14 h-14 rounded-2xl bg-white border border-orange-200 flex items-center justify-center overflow-hidden shrink-0">
+              {resolveProfileImageUrl(formData.photoUrl) ? (
+                <img
+                  src={resolveProfileImageUrl(formData.photoUrl)}
+                  alt="Preview"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <User size={22} className="text-orange-400" />
+              )}
+            </div>
+            <div className="flex-1 w-full">
+              <Input
+                label="Profile Photo Link (Unsplash / Google Drive / Direct URL)"
+                placeholder="https://images.unsplash.com/... or Google Drive share link"
+                value={formData.photoUrl || ""}
+                onChange={(e) => setFormData({ ...formData, photoUrl: e.target.value })}
+              />
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input

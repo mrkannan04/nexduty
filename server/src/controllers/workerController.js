@@ -100,17 +100,15 @@ export const getProfile = asyncHandler(async (req, res) => {
   let profile = null;
   if (getIsPostgresConnected()) {
     try {
-      profile = await prisma.workerProfile.findUnique({
+      profile = await prisma.workerProfile.upsert({
         where: { userId: req.user.id },
+        update: {},
+        create: {
+          userId: req.user.id,
+          fullName: req.user.fullName || "",
+        },
         include: includeSkills,
       });
-
-      if (!profile) {
-        profile = await prisma.workerProfile.create({
-          data: { userId: req.user.id },
-          include: includeSkills,
-        });
-      }
     } catch (err) {
       console.warn("⚠️ Postgres warning in getProfile:", err.message);
     }

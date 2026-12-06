@@ -14,8 +14,14 @@ export const getProfile = asyncHandler(async (req, res) => {
   let profile = null;
   if (getIsPostgresConnected()) {
     try {
-      profile = await prisma.employerProfile.findUnique({
+      profile = await prisma.employerProfile.upsert({
         where: { userId: req.user.id },
+        update: {},
+        create: {
+          userId: req.user.id,
+          fullName: req.user.fullName || "",
+          isProfileComplete: false,
+        },
         include: {
           user: { select: { phone: true, email: true } },
           savedWorkers: {
@@ -80,7 +86,7 @@ export const getProfile = asyncHandler(async (req, res) => {
 // ─────────────────────────────────────────
 export const updateProfile = asyncHandler(async (req, res) => {
   const {
-    fullName, contactPerson, phone, companyName, businessType, companyType, industry, email,
+    fullName, contactPerson, phone, photoUrl, companyName, businessType, companyType, industry, email,
     gstNumber, panNumber, website, address,
   } = req.body;
 
@@ -95,6 +101,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
   if (!getIsPostgresConnected()) {
     const profile = memoryStore.updateEmployerProfile(req.user.id, {
       ...(resolvedFullName !== undefined && { fullName: resolvedFullName }),
+      ...(photoUrl !== undefined && { photoUrl }),
       ...(companyName !== undefined && { companyName }),
       ...(resolvedBusinessType !== undefined && { businessType: resolvedBusinessType }),
       ...(industry !== undefined && { industry }),
@@ -113,6 +120,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
 
   const updateData = {
     ...(resolvedFullName !== undefined && { fullName: resolvedFullName }),
+    ...(photoUrl !== undefined && { photoUrl }),
     ...(companyName !== undefined && { companyName }),
     ...(resolvedBusinessType !== undefined && { businessType: resolvedBusinessType }),
     ...(email !== undefined && { email }),
@@ -161,20 +169,40 @@ export const updateProfile = asyncHandler(async (req, res) => {
 export const uploadPhoto = asyncHandler(async (req, res) => {
   if (!req.file) throw new ApiError(400, "Please upload an image file");
 
-  const profile = await prisma.employerProfile.findUnique({ where: { userId: req.user.id } });
-  if (!profile) throw new ApiError(404, "Employer profile not found");
+  let result = null;
+  if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_S3_BUCKET) {
+    result = await uploadToS3(req.file.buffer, "employer-photos", req.file.mimetype).catch(() => null);
+  }
+  const uploadedUrl =
+    result?.secure_url ||
+    `data:${req.file.mimetype || "image/jpeg"};base64,${req.file.buffer.toString("base64")}`;
+  const uploadedPublicId = result?.public_id || null;
 
-  if (profile.photoPublicId) {
-    await deleteFromS3(profile.photoPublicId);
+  if (!getIsPostgresConnected()) {
+    memoryStore.updateEmployerProfile(req.user.id, {
+      photoUrl: uploadedUrl,
+      photoPublicId: uploadedPublicId,
+    });
+    return res.status(200).json(
+      new ApiResponse(200, { photo: { url: uploadedUrl, publicId: uploadedPublicId } }, "Photo uploaded successfully")
+    );
   }
 
-  const result = await uploadToS3(req.file.buffer, "employer-photos", req.file.mimetype);
+  const profile = await prisma.employerProfile.upsert({
+    where: { userId: req.user.id },
+    update: {},
+    create: { userId: req.user.id },
+  });
+
+  if (profile.photoPublicId && result?.secure_url) {
+    await deleteFromS3(profile.photoPublicId).catch(() => {});
+  }
 
   const updated = await prisma.employerProfile.update({
     where: { id: profile.id },
     data: {
-      photoUrl: result.secure_url,
-      photoPublicId: result.public_id,
+      photoUrl: uploadedUrl,
+      photoPublicId: uploadedPublicId,
     },
   });
 

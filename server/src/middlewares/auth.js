@@ -91,11 +91,20 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
     throw new ApiError(403, "This account has been deactivated");
   }
 
+  // Preserve per-tab activeRole when user legitimately owns that role (prevents dual-tab 403)
+  const tokenRole = decodedToken?.activeRole || decodedToken?.role;
+  const userRoles = Array.isArray(user.roles) ? user.roles : [];
+  const sessionRole =
+    (tokenRole === "ready2work" || tokenRole === "give2work") && userRoles.includes(tokenRole)
+      ? tokenRole
+      : user.activeRole || user.role || userRoles[0] || "ready2work";
+
   // Provide both user.id and backward-compatible user._id
   req.user = {
     ...user,
     _id: user.id,
-    role: user.activeRole || user.role || (user.roles && user.roles[0]) || "ready2work",
+    activeRole: sessionRole,
+    role: sessionRole,
   };
 
   next();
@@ -104,7 +113,9 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
 const restrictTo = (...roles) => {
   return (req, res, next) => {
     const currentRole = req.user?.activeRole || req.user?.role;
-    if (!roles.includes(currentRole)) {
+    const userRoles = Array.isArray(req.user?.roles) ? req.user.roles : [];
+    const hasNonAdminRole = roles.some((r) => r !== "admin" && userRoles.includes(r));
+    if (!roles.includes(currentRole) && !hasNonAdminRole) {
       return next(
         new ApiError(403, `You do not have permission. Required role: ${roles.join(" or ")}`)
       );

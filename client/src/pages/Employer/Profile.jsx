@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
 import Input from "../../components/common/Input.jsx";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 const LOYALTY_COLORS = {
   bronze: "from-amber-600 to-amber-700",
@@ -30,19 +31,30 @@ export default function EmployerProfile() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const [formData, setFormData] = useState({
-    fullName: "", phone: "", companyName: "", businessType: "",
+    fullName: "", phone: "", photoUrl: "", companyName: "", businessType: "",
     email: "", gstNumber: "", panNumber: "", website: "",
     address: { street: "", city: "", state: "", pincode: "" },
   });
 
-  useEffect(() => {
+  const getCacheKey = () => {
+    const uid = user?._id || user?.id;
+    return uid ? `nexduty_ep_cache_${uid}` : null;
+  };
+
+  const loadEmployerProfile = () => {
+    setIsLoading(true);
+    const cacheKey = getCacheKey();
     api.get("/employer/profile")
       .then((res) => {
-        const p = res.data.data.profile;
+        let p = res.data.data.profile;
+        if (p && cacheKey) {
+          try { sessionStorage.setItem(cacheKey, JSON.stringify(p)); } catch {}
+        }
         setProfile(p);
         setFormData({
           fullName: p.fullName || "",
           phone: p.user?.phone || user?.phone || "",
+          photoUrl: p.photoUrl || p.photo?.url || "",
           companyName: p.companyName || "",
           businessType: p.businessType || "",
           email: p.email || "",
@@ -52,8 +64,24 @@ export default function EmployerProfile() {
           address: p.address || { street: "", city: "", state: "", pincode: "" },
         });
       })
-      .catch(() => toast.error("Failed to load employer profile"))
+      .catch(() => {
+        if (cacheKey) {
+          try {
+            const raw = sessionStorage.getItem(cacheKey);
+            if (raw) {
+              const p = JSON.parse(raw);
+              setProfile(p);
+              return;
+            }
+          } catch {}
+        }
+        toast.error("Failed to load employer profile");
+      })
       .finally(() => setIsLoading(false));
+  };
+
+  useEffect(() => {
+    loadEmployerProfile();
   }, [user?.phone]);
 
   const handlePhotoUpload = async (e) => {
@@ -79,7 +107,12 @@ export default function EmployerProfile() {
     setIsSaving(true);
     try {
       const res = await api.put("/employer/profile", formData);
-      setProfile(res.data.data.profile);
+      const saved = res.data.data.profile;
+      setProfile(saved);
+      const cacheKey = getCacheKey();
+      if (saved && cacheKey) {
+        try { sessionStorage.setItem(cacheKey, JSON.stringify(saved)); } catch {}
+      }
       if (res.data?.data?.user) {
         dispatch(updateUser(res.data.data.user));
       } else {
@@ -120,8 +153,13 @@ export default function EmployerProfile() {
             {/* Avatar */}
             <div className="relative self-start">
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl border-4 border-white shadow-xl overflow-hidden bg-gradient-to-br from-orange-100 to-orange-200">
-                {profile?.photo?.url || profile?.photoUrl ? (
-                  <img src={profile.photo?.url || profile.photoUrl} alt="Company" className="w-full h-full object-cover" />
+                {resolveProfileImageUrl(profile?.photo?.url || profile?.photoUrl) ? (
+                  <img
+                    src={resolveProfileImageUrl(profile.photo?.url || profile.photoUrl)}
+                    alt="Company"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center font-black text-2xl sm:text-3xl text-orange-400">
                     {profile?.companyName?.[0]?.toUpperCase() || profile?.fullName?.[0]?.toUpperCase() || <Building2 size={32} />}
@@ -264,6 +302,12 @@ export default function EmployerProfile() {
               onChange={(e) => setFormData({ ...formData, panNumber: e.target.value })}
             />
             <Input
+              label="Photo Link (Unsplash / Google Drive / Direct URL)"
+              placeholder="https://images.unsplash.com/... or Google Drive share link"
+              value={formData.photoUrl}
+              onChange={(e) => setFormData({ ...formData, photoUrl: e.target.value })}
+            />
+            <Input
               label="Website (optional)"
               value={formData.website}
               onChange={(e) => setFormData({ ...formData, website: e.target.value })}
@@ -318,7 +362,16 @@ export default function EmployerProfile() {
               <div key={w.id || w._id || idx} className="p-3 bg-gray-50 rounded-2xl border border-gray-100">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold overflow-hidden shrink-0">
-                    {w.photo?.url || w.photoUrl ? <img src={w.photo?.url || w.photoUrl} alt={w.fullName || "Worker"} className="w-full h-full object-cover" /> : (w.fullName?.slice(0, 2) || "W")}
+                    {resolveProfileImageUrl(w.photo?.url || w.photoUrl) ? (
+                      <img
+                        src={resolveProfileImageUrl(w.photo?.url || w.photoUrl)}
+                        alt={w.fullName || "Worker"}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      w.fullName?.slice(0, 2) || "W"
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-gray-900 truncate">{w.fullName || "Worker"}</p>

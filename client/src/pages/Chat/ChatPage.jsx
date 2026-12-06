@@ -8,6 +8,7 @@ import { useSocket } from "../../hooks/useSocket.js";
 import * as chatApi from "../../api/chat.js";
 import api from "../../api/axios.js";
 import { toast } from "sonner";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 const WORKER_AI_CHIPS = [
   "What is my wallet balance?",
@@ -97,8 +98,13 @@ function ConversationItem({ conv, currentUserId, isActive, onClick }) {
       <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white font-bold text-sm shrink-0 overflow-hidden ${
         isAi ? "bg-gradient-to-br from-indigo-500 to-blue-600" : "bg-gradient-to-br from-orange-400 to-orange-600"
       }`}>
-        {other?.photoUrl ? (
-          <img src={other.photoUrl} alt={label} className="w-full h-full object-cover" />
+        {resolveProfileImageUrl(other?.photoUrl) ? (
+          <img
+            src={resolveProfileImageUrl(other.photoUrl)}
+            alt={label}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
         ) : isAi ? (
           <Sparkles size={20} />
         ) : (
@@ -518,8 +524,13 @@ export default function ChatPage() {
                   ? "bg-gradient-to-br from-indigo-500 to-blue-600"
                   : "bg-gradient-to-br from-orange-400 to-orange-600"
               }`}>
-                {activeOther?.photoUrl ? (
-                  <img src={activeOther.photoUrl} alt={activeTitle} className="w-full h-full object-cover" />
+                {resolveProfileImageUrl(activeOther?.photoUrl) ? (
+                  <img
+                    src={resolveProfileImageUrl(activeOther.photoUrl)}
+                    alt={activeTitle}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
                 ) : activeConv._id === "ai-support" ? (
                   <Sparkles size={18} />
                 ) : (

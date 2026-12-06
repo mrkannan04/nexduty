@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import api from "../../api/axios.js";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 function RejectModal({ worker, onConfirm, onClose }) {
   const [remarks, setRemarks] = useState("");
@@ -224,10 +225,11 @@ export default function AdminVerifications() {
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="flex items-center gap-3.5">
                       <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
-                        {worker.photoUrl || worker.selfieUrl ? (
+                        {resolveProfileImageUrl(worker.photoUrl || worker.selfieUrl) ? (
                           <img
-                            src={worker.photoUrl || worker.selfieUrl}
+                            src={resolveProfileImageUrl(worker.photoUrl || worker.selfieUrl)}
                             alt="Worker"
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
                         ) : (

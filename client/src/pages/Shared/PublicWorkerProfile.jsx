@@ -9,6 +9,7 @@ import {
 import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 function StarRating({ rating, size = 14 }) {
   return (
@@ -141,8 +142,13 @@ export default function PublicWorkerProfile() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 -mt-12 mb-4">
             {/* Avatar */}
             <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl border-4 border-white shadow-lg overflow-hidden bg-gradient-to-br from-orange-100 to-amber-100 shrink-0">
-              {profile.photoUrl || profile.photo?.url ? (
-                <img src={profile.photoUrl || profile.photo?.url} alt={profile.fullName} className="w-full h-full object-cover" />
+              {resolveProfileImageUrl(profile.photoUrl || profile.photo?.url) ? (
+                <img
+                  src={resolveProfileImageUrl(profile.photoUrl || profile.photo?.url)}
+                  alt={profile.fullName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-2xl font-black text-orange-600">
                   {profile.fullName?.slice(0, 2)?.toUpperCase() || "W"}

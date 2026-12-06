@@ -6,6 +6,7 @@ import Button from "../../../components/common/Button.jsx";
 import api from "../../../api/axios.js";
 import MapView from "./MapView.jsx";
 import { toast } from "sonner";
+import { resolveProfileImageUrl } from "../../../utils/imageUrl.js";
 
 const SKILL_OPTIONS = [
   "All Skills", "Plumber", "Electrician", "Carpenter", "Mason", "Painter",
@@ -13,7 +14,7 @@ const SKILL_OPTIONS = [
 ];
 
 const WorkerCard = ({ worker, onHire, onViewProfile }) => {
-  const avatarUrl = worker.photoUrl || worker.photo?.url;
+  const avatarUrl = resolveProfileImageUrl(worker.photoUrl || worker.photo?.url);
   const secondaryList = (worker.secondarySkills || worker.secondarySkill || [])
     .map((s) => s?.skill?.name || s?.name || (typeof s === "string" ? s : null))
     .filter(Boolean);
@@ -39,6 +40,7 @@ const WorkerCard = ({ worker, onHire, onViewProfile }) => {
             <img
               src={avatarUrl}
               alt={worker.fullName || "Worker"}
+              referrerPolicy="no-referrer"
               className="w-14 h-14 rounded-2xl object-cover border border-gray-200"
             />
           ) : (

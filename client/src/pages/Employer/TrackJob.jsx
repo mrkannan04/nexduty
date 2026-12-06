@@ -22,6 +22,7 @@ import { useSocket } from "../../hooks/useSocket.js";
 import Button from "../../components/common/Button.jsx";
 import PaymentSettlementCard from "../../components/common/PaymentSettlementCard.jsx";
 import { playAcceptChime, playSuccessChime } from "../../utils/soundAlert.js";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 // Lazy-import Leaflet
 let L;
@@ -546,8 +547,13 @@ export default function TrackJob() {
             </h3>
             <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-2xl border border-gray-100">
               <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-lg overflow-hidden shrink-0">
-                {worker.photoUrl || worker.photo?.url ? (
-                  <img src={worker.photoUrl || worker.photo?.url} alt={worker.fullName} className="w-full h-full object-cover" />
+                {resolveProfileImageUrl(worker.photoUrl || worker.photo?.url) ? (
+                  <img
+                    src={resolveProfileImageUrl(worker.photoUrl || worker.photo?.url)}
+                    alt={worker.fullName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   worker.fullName?.slice(0, 2) || "WK"
                 )}

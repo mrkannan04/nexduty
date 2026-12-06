@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 export default function HiredTeam() {
   const [workers, setWorkers] = useState([]);
@@ -170,7 +171,7 @@ export default function HiredTeam() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredWorkers.map(({ key, profile, lastJobId, lastJobTitle, lastJobStatus, lastJobBudget, hiredDate, totalHired }) => {
-            const avatarUrl = profile.photoUrl || profile.photo?.url;
+            const avatarUrl = resolveProfileImageUrl(profile.photoUrl || profile.photo?.url);
             const profileId = profile.id || profile._id || key;
             const formattedDate = hiredDate
               ? new Date(hiredDate).toLocaleString("en-IN", {
@@ -192,7 +193,12 @@ export default function HiredTeam() {
                   <div className="flex items-center gap-3.5">
                     <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 flex items-center justify-center overflow-hidden text-orange-600 font-black text-xl shrink-0">
                       {avatarUrl ? (
-                        <img src={avatarUrl} alt={profile.fullName} className="w-full h-full object-cover" />
+                        <img
+                          src={avatarUrl}
+                          alt={profile.fullName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
                       ) : (
                         profile.fullName?.slice(0, 2)?.toUpperCase() || <User size={24} />
                       )}

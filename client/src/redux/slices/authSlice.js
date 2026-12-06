@@ -26,7 +26,7 @@ const clearSessionStorageAuth = () => {
     sessionStorage.removeItem("nexduty_loc_synced");
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const k = sessionStorage.key(i);
-      if (k && k.startsWith("nexduty_wp_cache_")) {
+      if (k && (k.startsWith("nexduty_wp_cache_") || k.startsWith("nexduty_ep_cache_"))) {
         sessionStorage.removeItem(k);
       }
     }
@@ -47,7 +47,7 @@ const authSlice = createSlice({
       if (refreshToken) {
         try {
           sessionStorage.setItem("nexduty_refresh_token", refreshToken);
-        } catch {}
+        } catch { }
       }
       if (user) {
         state.user = user;
