@@ -44,7 +44,7 @@ app.use(
       if (!origin) return callback(null, true);
       const isDevLocal =
         process.env.NODE_ENV !== "production" && origin.startsWith("http://localhost:");
-      const isOwnVercelPreview = /^https:\/\/nexduty[a-z0-9-]*\.vercel\.app$/i.test(origin);
+      const isOwnVercelPreview = /^https:\/\/nex-?duty[a-z0-9-]*\.vercel\.app$/i.test(origin);
       if (allowedOrigins.includes(origin) || isDevLocal || isOwnVercelPreview) {
         return callback(null, true);
       }

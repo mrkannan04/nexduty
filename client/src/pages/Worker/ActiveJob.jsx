@@ -88,6 +88,13 @@ export default function ActiveJob() {
       }
     };
     fetchJob();
+    const poll = setInterval(() => {
+      const current = jobRef.current;
+      if (!current || ["accepted", "started"].includes(current.status) || (current.status === "completed" && !current.paymentAcknowledged)) {
+        fetchJob();
+      }
+    }, 5000);
+    return () => clearInterval(poll);
   }, [id]);
 
   // Listen for cancellation / payment acknowledgement / status updates

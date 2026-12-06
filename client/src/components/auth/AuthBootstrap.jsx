@@ -13,6 +13,19 @@ export default function AuthBootstrap({ children }) {
 
     const restoreSession = async () => {
       try {
+        let hasTabToken = false;
+        try {
+          hasTabToken = Boolean(
+            sessionStorage.getItem("nexduty_token") ||
+              sessionStorage.getItem("nexduty_refresh_token")
+          );
+        } catch {}
+
+        if (!hasTabToken) {
+          if (isMounted) dispatch(logoutUser());
+          return;
+        }
+
         const response = await getMe();
         if (!isMounted) return;
 

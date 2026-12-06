@@ -15,7 +15,10 @@ export const useSocket = () => {
   const userKey = userId ? `${userId}:${activeRole || user?.role}` : null;
 
   useEffect(() => {
-    if (!userId) {
+    const explicitSocketUrl = import.meta.env.VITE_SOCKET_URL;
+    const canUseSocket = Boolean(explicitSocketUrl) || import.meta.env.DEV;
+
+    if (!userId || !canUseSocket) {
       if (socket) {
         socket.disconnect();
         socket = null;
@@ -25,20 +28,13 @@ export const useSocket = () => {
       return;
     }
 
-    let token = null;
-    try {
-      token = sessionStorage.getItem("nexduty_token");
-    } catch { }
-
     // Re-create socket if user or activeRole switched
     if (!socket || connectedUserKey !== userKey) {
       if (socket) {
         socket.disconnect();
       }
 
-      const socketUrl =
-        import.meta.env.VITE_SOCKET_URL ||
-        (typeof window !== "undefined" ? window.location.origin : "");
+      const socketUrl = explicitSocketUrl || "http://localhost:5000";
 
       socket = io(socketUrl, {
         withCredentials: true,

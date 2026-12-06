@@ -44,6 +44,13 @@
       }
     },
     {
+      "source": "/favicon.ico",
+      "destination": {
+        "service": "client",
+        "path": "/favicon.svg"
+      }
+    },
+    {
       "source": "/icons.svg",
       "destination": {
         "service": "client"

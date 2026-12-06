@@ -3,6 +3,7 @@ import { prisma, getIsPostgresConnected } from "../config/db.js";
 import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { memoryStore } from "../utils/memoryStore.js";
+import { hydrateEphemeralUserFromToken } from "../utils/generateTokens.js";
 
 const verifyJWT = asyncHandler(async (req, res, next) => {
   const token =
@@ -62,25 +63,13 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
   }
 
   if (!user) {
-    if (process.env.NODE_ENV === "production") {
+    if (getIsPostgresConnected()) {
       throw new ApiError(401, "Session expired or user not found. Please log in again.");
     }
-    // Dev convenience fallback only when in-memory store restarted
-    const roleFromToken = decodedToken?.role || "ready2work";
-    user = {
-      id: userId,
-      _id: userId,
-      phone: "",
-      roles: ["ready2work", "give2work"],
-      role: roleFromToken,
-      activeRole: roleFromToken,
-      isPhoneVerified: true,
-      isActive: true,
-      isBanned: false,
-      onboardingStepWorker: 0,
-      onboardingStepEmployer: 0,
-    };
-    memoryStore.users.set(userId, user);
+    user = hydrateEphemeralUserFromToken(decodedToken);
+    if (!user) {
+      throw new ApiError(401, "Session expired or user not found. Please log in again.");
+    }
   }
 
   const allowedBannedPaths = [

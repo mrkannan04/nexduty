@@ -2,7 +2,10 @@ import { prisma, getIsPostgresConnected } from "../config/db.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { generateAccessAndRefreshTokens } from "../utils/generateTokens.js";
+import {
+  generateAccessAndRefreshTokens,
+  hydrateEphemeralUserFromToken,
+} from "../utils/generateTokens.js";
 import { getTwilioClient } from "../config/twilio.js";
 import { memoryStore } from "../utils/memoryStore.js";
 import jwt from "jsonwebtoken";
@@ -538,10 +541,15 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
       user = memoryStore.users.get(userId) || null;
     }
 
+    if (!user && !getIsPostgresConnected()) {
+      user = hydrateEphemeralUserFromToken(decoded);
+    }
+
     if (!user || user.isActive === false) {
       throw new ApiError(401, "Session invalid or account deactivated");
     }
     if (
+      getIsPostgresConnected() &&
       Array.isArray(user.refreshTokens) &&
       user.refreshTokens.length > 0 &&
       !user.refreshTokens.includes(incomingRefreshToken)
