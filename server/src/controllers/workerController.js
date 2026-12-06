@@ -40,6 +40,52 @@ const normalizeSkillInput = async (skillInput) => {
   return skill.id;
 };
 
+const formatWorkerProfile = (profile, fallbackUser = null) => {
+  if (!profile) return null;
+  const id = profile.id || profile._id;
+  const age =
+    profile.age ??
+    (profile.dob
+      ? Math.max(18, new Date().getFullYear() - new Date(profile.dob).getFullYear())
+      : undefined);
+
+  const emergencyContact =
+    profile.emergencyContact &&
+    (profile.emergencyContact.name ||
+      profile.emergencyContact.phone ||
+      profile.emergencyContact.relation)
+      ? {
+          name: profile.emergencyContact.name || "",
+          phone: profile.emergencyContact.phone || "",
+          relation: profile.emergencyContact.relation || "",
+        }
+      : {
+          name: profile.emergencyName || "",
+          phone: profile.emergencyPhone || "",
+          relation: profile.emergencyRelation || "",
+        };
+
+  const normalizedWorkTypes = Array.isArray(profile.workTypes)
+    ? profile.workTypes
+    : Array.isArray(profile.workType)
+    ? profile.workType
+    : [];
+
+  return {
+    ...profile,
+    id,
+    _id: id,
+    ...(age !== undefined ? { age } : {}),
+    workTypes: normalizedWorkTypes,
+    workType: normalizedWorkTypes,
+    emergencyContact,
+    user: profile.user || {
+      phone: fallbackUser?.phone || "",
+      email: fallbackUser?.email || "",
+    },
+  };
+};
+
 // ─────────────────────────────────────────
 // GET OWN PROFILE
 // GET /api/v1/worker/profile
@@ -74,11 +120,13 @@ export const getProfile = asyncHandler(async (req, res) => {
     profile = memoryStore.workerProfiles.get(req.user.id);
   }
 
+  const fallbackUser = memoryStore.users.get(req.user.id) || req.user;
+
   if (!profile) {
     profile = {
       id: `wp_${req.user.id}`,
       userId: req.user.id,
-      fullName: req.user.fullName || "",
+      fullName: fallbackUser?.fullName || "",
       primarySkill: null,
       secondarySkills: [],
       workTypes: [],
@@ -91,7 +139,8 @@ export const getProfile = asyncHandler(async (req, res) => {
     memoryStore.workerProfiles.set(req.user.id, profile);
   }
 
-  res.status(200).json(new ApiResponse(200, { profile }, "Profile fetched successfully"));
+  const formattedProfile = formatWorkerProfile(profile, fallbackUser);
+  res.status(200).json(new ApiResponse(200, { profile: formattedProfile }, "Profile fetched successfully"));
 });
 
 // ─────────────────────────────────────────
@@ -106,6 +155,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
     hourlyRate, dailyRate, monthlySalary,
     workType, workTypes, availability, isImmediateJoining,
     primarySkill, secondarySkill, customCategory,
+    emergencyContact,
     location,
   } = req.body;
 
@@ -135,11 +185,22 @@ export const updateProfile = asyncHandler(async (req, res) => {
       ? new Date(new Date().getFullYear() - parsedAge, 0, 1).toISOString()
       : undefined);
 
+  const hasEmergency = emergencyContact && typeof emergencyContact === "object";
+  const emName = hasEmergency ? String(emergencyContact.name || "").trim() : undefined;
+  const emPhone = hasEmergency ? String(emergencyContact.phone || "").trim() : undefined;
+  const emRelation = hasEmergency ? String(emergencyContact.relation || "").trim() : undefined;
+
   const coordsLng = Number(location?.coordinates?.[0] ?? location?.lng ?? 0);
   const coordsLat = Number(location?.coordinates?.[1] ?? location?.lat ?? 0);
   const hasValidCoords = Number.isFinite(coordsLat) && Number.isFinite(coordsLng) && (coordsLat !== 0 || coordsLng !== 0);
 
   if (!getIsPostgresConnected()) {
+    const syncedUser = memoryStore.updateUser(req.user.id, {
+      ...(fullName !== undefined && String(fullName).trim() && { fullName: String(fullName).trim() }),
+      isProfileComplete: true,
+      onboardingStepWorker: 3,
+    }) || updatedUser || req.user;
+
     const profile = memoryStore.updateWorkerProfile(req.user.id, {
       ...(fullName !== undefined && { fullName }),
       ...(parsedAge !== undefined && { age: parsedAge }),
@@ -147,6 +208,12 @@ export const updateProfile = asyncHandler(async (req, res) => {
       ...(gender !== undefined && { gender }),
       ...(computedDob !== undefined && { dob: computedDob }),
       ...(bio !== undefined && { bio }),
+      ...(hasEmergency && {
+        emergencyContact: { name: emName, phone: emPhone, relation: emRelation },
+        emergencyName: emName,
+        emergencyPhone: emPhone,
+        emergencyRelation: emRelation,
+      }),
       ...(currentAddress !== undefined && {
         currentAddress,
         city: currentAddress?.city || "",
@@ -160,7 +227,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
       ...(experienceYears !== undefined && { experienceYears: Number(experienceYears) || 0 }),
       ...(hourlyRate !== undefined && { hourlyRate: Number(hourlyRate) || 0 }),
       ...(dailyRate !== undefined && { dailyRate: Number(dailyRate) || 0 }),
-      ...(monthlySalary !== undefined && { monthlySalary }),
+      ...(monthlySalary !== undefined && { monthlySalary: Number(monthlySalary) || 0 }),
       ...(normalizedWorkTypes !== undefined && { workTypes: normalizedWorkTypes, workType: normalizedWorkTypes }),
       ...(normalizedSecondaryList !== undefined && {
         secondarySkills: normalizedSecondaryList.map((name) => ({
@@ -171,6 +238,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
       ...(isImmediateJoining !== undefined && { isImmediateJoining }),
       ...(primarySkill !== undefined && { primarySkill }),
       ...(customCategory !== undefined && { customCategory }),
+      user: { phone: syncedUser.phone || "", email: syncedUser.email || "" },
       ...(hasValidCoords && {
         locationLat: coordsLat,
         locationLng: coordsLng,
@@ -187,7 +255,10 @@ export const updateProfile = asyncHandler(async (req, res) => {
       }),
     });
 
-    return res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
+    const formattedProfile = formatWorkerProfile(profile, syncedUser);
+    return res
+      .status(200)
+      .json(new ApiResponse(200, { profile: formattedProfile, user: syncedUser }, "Profile updated successfully"));
   }
 
   const updateData = {
@@ -197,6 +268,11 @@ export const updateProfile = asyncHandler(async (req, res) => {
     ...(gender !== undefined && { gender }),
     ...(computedDob !== undefined && { dob: new Date(computedDob) }),
     ...(bio !== undefined && { bio }),
+    ...(hasEmergency && {
+      emergencyName: emName,
+      emergencyPhone: emPhone,
+      emergencyRelation: emRelation,
+    }),
     ...(currentAddress?.street !== undefined && { streetAddress: currentAddress.street }),
     ...(currentAddress?.city !== undefined && { city: currentAddress.city }),
     ...(currentAddress?.state !== undefined && { state: currentAddress.state }),
@@ -210,7 +286,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
     ...(experienceYears !== undefined && { experienceYears: Number(experienceYears) || 0 }),
     ...(hourlyRate !== undefined && { hourlyRate: Number(hourlyRate) || 0 }),
     ...(dailyRate !== undefined && { dailyRate: Number(dailyRate) || 0 }),
-    ...(monthlySalary !== undefined && { monthlySalary }),
+    ...(monthlySalary !== undefined && { monthlySalary: Number(monthlySalary) || 0 }),
     ...(normalizedWorkTypes !== undefined && { workTypes: normalizedWorkTypes }),
     ...(availability !== undefined && { availability }),
     ...(isImmediateJoining !== undefined && { isImmediateJoining }),
@@ -254,9 +330,13 @@ export const updateProfile = asyncHandler(async (req, res) => {
   });
 
   // Mark user profile complete
-  await prisma.user.update({
+  const dbUpdatedUser = await prisma.user.update({
     where: { id: req.user.id },
-    data: { isProfileComplete: true, onboardingStepWorker: 3 },
+    data: {
+      ...(fullName !== undefined && String(fullName).trim() && { fullName: String(fullName).trim() }),
+      isProfileComplete: true,
+      onboardingStepWorker: 3,
+    },
   }).catch(() => null);
 
   // Update secondary skills if provided
@@ -270,13 +350,16 @@ export const updateProfile = asyncHandler(async (req, res) => {
     profile = await prisma.workerProfile.findUnique({
       where: { id: profile.id },
       include: {
+        user: { select: { phone: true, email: true } },
         primarySkill: { select: { name: true, category: true } },
         secondarySkills: { include: { skill: { select: { name: true, category: true } } } },
       },
     });
   }
 
-  res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
+  const finalUser = updatedUser || dbUpdatedUser || req.user;
+  const formattedProfile = formatWorkerProfile(profile, finalUser);
+  res.status(200).json(new ApiResponse(200, { profile: formattedProfile, user: finalUser }, "Profile updated successfully"));
 });
 
 // ─────────────────────────────────────────
@@ -286,21 +369,37 @@ export const updateProfile = asyncHandler(async (req, res) => {
 export const uploadPhoto = asyncHandler(async (req, res) => {
   if (!req.file) throw new ApiError(400, "Please upload an image file");
 
+  let result = null;
+  if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
+    result = await uploadToCloudinary(req.file.buffer, "worker-photos").catch(() => null);
+  }
+  const uploadedUrl =
+    result?.secure_url ||
+    `data:${req.file.mimetype || "image/jpeg"};base64,${req.file.buffer.toString("base64")}`;
+  const uploadedPublicId = result?.public_id || null;
+
+  if (!getIsPostgresConnected()) {
+    memoryStore.updateWorkerProfile(req.user.id, {
+      photoUrl: uploadedUrl,
+      photoPublicId: uploadedPublicId,
+    });
+    return res.status(200).json(
+      new ApiResponse(200, { photo: { url: uploadedUrl, publicId: uploadedPublicId } }, "Photo uploaded successfully")
+    );
+  }
+
   const profile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
   if (!profile) throw new ApiError(404, "Worker profile not found");
 
-  // Delete old photo from Cloudinary
-  if (profile.photoPublicId) {
-    await deleteFromCloudinary(profile.photoPublicId);
+  if (profile.photoPublicId && result?.secure_url) {
+    await deleteFromCloudinary(profile.photoPublicId).catch(() => {});
   }
-
-  const result = await uploadToCloudinary(req.file.buffer, "worker-photos");
 
   const updated = await prisma.workerProfile.update({
     where: { id: profile.id },
     data: {
-      photoUrl: result.secure_url,
-      photoPublicId: result.public_id,
+      photoUrl: uploadedUrl,
+      photoPublicId: uploadedPublicId,
     },
   });
 

@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Wallet, Briefcase, Star, Clock, ChevronRight, Award, Zap, BadgeCheck } from "lucide-react";
 import Button from "../../components/common/Button.jsx";
 import { useState, useEffect } from "react";
+import api from "../../api/axios.js";
 import { getWorkerProfile } from "../../api/profile.js";
 import { getWallet } from "../../api/wallet.js";
 import { getJobs } from "../../api/job.js";
@@ -40,12 +41,25 @@ export default function WorkerDashboard() {
     fetchData();
   }, []);
 
-  const handleToggleAvailability = () => {
+  const handleToggleAvailability = async () => {
     const newState = !isAvailable;
     setIsAvailable(newState);
-    if (socket && profile) {
-      socket.emit("worker:availability-toggle", { workerId: profile._id, isAvailable: newState });
-      toast.success(`You are now ${newState ? "Visible" : "Hidden"} to employers`);
+    try {
+      const res = await api.patch("/worker/availability");
+      const persistedState = res?.data?.data?.isAvailable;
+      if (typeof persistedState === "boolean") {
+        setIsAvailable(persistedState);
+      }
+      if (socket && profile) {
+        socket.emit("worker:availability-toggle", {
+          workerId: profile._id || profile.id,
+          isAvailable: persistedState ?? newState,
+        });
+      }
+      toast.success(`You are now ${(persistedState ?? newState) ? "Visible" : "Hidden"} to employers`);
+    } catch {
+      setIsAvailable(!newState);
+      toast.error("Failed to update availability");
     }
   };
 

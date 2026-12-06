@@ -194,6 +194,20 @@ class MemoryStore {
     return user;
   }
 
+  updateUser(userId, updates = {}) {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    const prevPhone = user.phone;
+    Object.assign(user, updates);
+    if (updates.phone && updates.phone !== prevPhone) {
+      if (prevPhone) this.usersByPhone.delete(prevPhone);
+      this.usersByPhone.set(updates.phone, user);
+    }
+    this.users.set(userId, user);
+    this.saveToDisk();
+    return user;
+  }
+
   updateWorkerProfile(userId, updates = {}) {
     let wp = this.workerProfiles.get(userId);
     const user = this.users.get(userId);
@@ -215,7 +229,11 @@ class MemoryStore {
       };
     }
 
-    const skillName = updates.primarySkill || updates.customCategory;
+    const rawPrimary = updates.primarySkill;
+    const skillName =
+      typeof rawPrimary === "string"
+        ? rawPrimary
+        : rawPrimary?.name || (!wp.primarySkill ? updates.customCategory : null);
     if (skillName && typeof skillName === "string") {
       wp.primarySkill = {
         id: `sk_${skillName.toLowerCase().replace(/\s+/g, "-")}`,

@@ -99,10 +99,16 @@ export default function InboundJobAlert() {
     };
   }, [socket, triggerOrderPopup]);
 
-  // Polling backup every 3s (essential on Vercel serverless where WebSockets don't persist)
+  // Polling backup every 6s (essential on Vercel serverless where WebSockets don't persist)
   useEffect(() => {
     if (activeRole && activeRole !== "ready2work") return;
+    let isChecking = false;
+
     const checkPendingJobs = async () => {
+      if (isChecking || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+        return;
+      }
+      isChecking = true;
       try {
         const res = await getJobs();
         const jobs = res.data?.data?.jobs || [];
@@ -114,12 +120,17 @@ export default function InboundJobAlert() {
         if (latestPending && !activeJobIdRef.current) {
           triggerOrderPopup(latestPending, `Incoming Booking: ${latestPending.title}`);
         }
-      } catch {}
+      } catch {} finally {
+        isChecking = false;
+      }
     };
 
-    checkPendingJobs();
-    const poll = setInterval(checkPendingJobs, 3000);
-    return () => clearInterval(poll);
+    const initialTimer = setTimeout(checkPendingJobs, 1500);
+    const poll = setInterval(checkPendingJobs, 6000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(poll);
+    };
   }, [activeRole, triggerOrderPopup]);
 
   // 30-second countdown timer like Rapido/Zomato

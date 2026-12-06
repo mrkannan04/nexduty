@@ -42,7 +42,9 @@ export function RoleRoute({ allowedRoles, children }) {
     // If user has the role but it's not active, redirect to switch
     const hasRoleButNotActive = roles && allowedRoles.some((r) => roles.includes(r));
     if (hasRoleButNotActive) {
-      return <Navigate to="/settings" replace />;
+      if (currentRole === "ready2work") return <Navigate to="/worker/settings" replace />;
+      if (currentRole === "give2work") return <Navigate to="/employer/settings" replace />;
+      return <Navigate to="/auth/role-select" replace />;
     }
     return <Navigate to="/" replace />;
   }

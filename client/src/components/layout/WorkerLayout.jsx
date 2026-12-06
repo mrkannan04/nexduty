@@ -1,6 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Home, Briefcase, Wallet, Award, User,
   Bell, MessageSquare, Settings, LogOut, Volume2, MapPin, Loader2, Menu, X,
@@ -79,6 +78,9 @@ export default function WorkerLayout() {
             syncing: false,
             label: city ? `${city} (Live GPS)` : `${lat.toFixed(3)}, ${lng.toFixed(3)}`,
           });
+          try {
+            sessionStorage.setItem("nexduty_loc_synced", city || `${lat.toFixed(3)}, ${lng.toFixed(3)}`);
+          } catch {}
           if (!silent) toast.success(`Live location updated${city ? ` (${city})` : ""}`);
         } catch {
           setLocStatus({ syncing: false, label: "GPS sync retry" });
@@ -92,10 +94,17 @@ export default function WorkerLayout() {
     );
   }, []);
 
-  // Auto-detect worker location once on login / layout mount
+  // Auto-detect worker location once per browser session
   useEffect(() => {
     if (didInitialLocSyncRef.current) return;
     didInitialLocSyncRef.current = true;
+    try {
+      const cachedLoc = sessionStorage.getItem("nexduty_loc_synced");
+      if (cachedLoc) {
+        setLocStatus({ syncing: false, label: `${cachedLoc} (Live GPS)` });
+        return;
+      }
+    } catch {}
     syncWorkerLocation(true);
   }, [syncWorkerLocation]);
 
@@ -214,9 +223,9 @@ export default function WorkerLayout() {
       </aside>
 
       {/* ── Main Content ─────────────────────────────── */}
-      <main className="flex-1 md:ml-64 pb-20 md:pb-0">
+      <main className="flex-1 min-w-0 md:ml-64 pb-24 md:pb-0">
         {/* Header */}
-        <header className="h-16 bg-white border-b border-gray-100 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-10 shadow-sm">
+        <header className="h-16 bg-white border-b border-gray-100 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-2.5 md:hidden">
             <button
               type="button"
@@ -313,7 +322,15 @@ export default function WorkerLayout() {
               </Link>
             </div>
           )}
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center min-h-[45vh]">
+                <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </div>
       </main>
 
@@ -321,108 +338,104 @@ export default function WorkerLayout() {
       <InboundJobAlert />
 
       {/* ── Mobile Slide-Over Menu Drawer (Settings, Logout, All Pages) ── */}
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+      <div
+        aria-hidden={!mobileMenuOpen}
+        className={`fixed inset-0 z-50 md:hidden transition-opacity duration-200 ${
+          mobileMenuOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        }`}
+      >
+        <div
+          onClick={() => setMobileMenuOpen(false)}
+          className="absolute inset-0 bg-slate-900/40"
+        />
+        <aside
+          className={`relative w-72 max-w-[85vw] h-full bg-white flex flex-col shadow-2xl border-r border-gray-100 transition-transform duration-200 ease-out ${
+            mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="p-5 border-b border-gray-100 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-sm">
+                <span className="text-white font-bold text-sm">N</span>
+              </div>
+              <div>
+                <span className="text-base font-black text-gray-900 block leading-tight">NexDuty</span>
+                <span className="text-[10px] font-bold uppercase text-orange-600">Worker Menu</span>
+              </div>
+            </div>
+            <button
+              type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs z-50 md:hidden"
-            />
-            <motion.aside
-              initial={{ x: "-100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
-              transition={{ type: "spring", stiffness: 320, damping: 32 }}
-              className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-white z-50 md:hidden flex flex-col shadow-2xl border-r border-gray-100"
+              className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+              aria-label="Close menu"
             >
-              <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-sm">
-                    <span className="text-white font-bold text-sm">N</span>
-                  </div>
-                  <div>
-                    <span className="text-base font-black text-gray-900 block leading-tight">NexDuty</span>
-                    <span className="text-[10px] font-bold uppercase text-orange-600">Worker Menu</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="px-4 py-3 border-b border-gray-100 bg-orange-50/40 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
+              {initials}
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-gray-900 truncate">{user?.fullName || "Worker Partner"}</p>
+              <p className="text-xs text-gray-500 truncate">{user?.phone || locStatus.label}</p>
+            </div>
+          </div>
+
+          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+            {[
+              ...SIDEBAR_ITEMS,
+              { icon: Bell, label: "Notifications", path: "/worker/notifications" },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isActive = location.pathname.startsWith(item.path);
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100"
-                  aria-label="Close menu"
+                  className={`flex items-center gap-3 px-4 py-3 rounded-2xl transition-colors text-sm ${
+                    isActive
+                      ? "bg-orange-50 text-orange-600 font-bold"
+                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium"
+                  }`}
                 >
-                  <X size={18} />
-                </button>
-              </div>
+                  <Icon size={19} className={isActive ? "text-orange-500" : "text-gray-400"} />
+                  <span className="flex-1">{item.label}</span>
+                  {item.path === "/worker/chat" && unreadMessages > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold">
+                      {unreadMessages > 9 ? "9+" : unreadMessages}
+                    </span>
+                  )}
+                  {item.path === "/worker/notifications" && unreadNotifs > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">
+                      {unreadNotifs > 9 ? "9+" : unreadNotifs}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
 
-              <div className="px-4 py-3 border-b border-gray-100 bg-orange-50/40 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
-                  {initials}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-gray-900 truncate">{user?.fullName || "Worker Partner"}</p>
-                  <p className="text-xs text-gray-500 truncate">{user?.phone || locStatus.label}</p>
-                </div>
-              </div>
-
-              <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-                {[
-                  ...SIDEBAR_ITEMS,
-                  { icon: Bell, label: "Notifications", path: "/worker/notifications" },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  const isActive = location.pathname.startsWith(item.path);
-                  return (
-                    <Link
-                      key={item.path}
-                      to={item.path}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center gap-3 px-4 py-3 rounded-2xl transition-all text-sm ${
-                        isActive
-                          ? "bg-orange-50 text-orange-600 font-bold"
-                          : "text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium"
-                      }`}
-                    >
-                      <Icon size={19} className={isActive ? "text-orange-500" : "text-gray-400"} />
-                      <span className="flex-1">{item.label}</span>
-                      {item.path === "/worker/chat" && unreadMessages > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold">
-                          {unreadMessages > 9 ? "9+" : unreadMessages}
-                        </span>
-                      )}
-                      {item.path === "/worker/notifications" && unreadNotifs > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">
-                          {unreadNotifs > 9 ? "9+" : unreadNotifs}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </nav>
-
-              <div className="p-4 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    handleLogout();
-                  }}
-                  className="flex items-center justify-center gap-2.5 px-4 py-3 w-full rounded-2xl bg-red-50 text-red-600 hover:bg-red-100 transition-colors font-bold text-sm"
-                >
-                  <LogOut size={18} />
-                  Logout
-                </button>
-              </div>
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
+          <div className="p-4 border-t border-gray-100">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                handleLogout();
+              }}
+              className="flex items-center justify-center gap-2.5 px-4 py-3 w-full rounded-2xl bg-red-50 text-red-600 hover:bg-red-100 transition-colors font-bold text-sm"
+            >
+              <LogOut size={18} />
+              Logout
+            </button>
+          </div>
+        </aside>
+      </div>
 
       {/* ── Mobile Bottom Nav ────────────────────────── */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 flex items-center justify-around h-16 z-40 px-1">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200/80 flex items-stretch justify-around h-16 z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]">
         {[
           { icon: Home, label: "Home", path: "/worker/dashboard" },
           { icon: Briefcase, label: "Jobs", path: "/worker/jobs" },
@@ -435,35 +448,32 @@ export default function WorkerLayout() {
             <Link
               key={item.path}
               to={item.path}
-              className={`flex flex-col items-center gap-0.5 p-2 min-w-[56px] ${
-                isActive ? "text-orange-600" : "text-gray-400"
+              className={`relative flex-1 h-full flex flex-col items-center justify-center gap-0.5 touch-manipulation select-none active:bg-orange-50/70 transition-colors ${
+                isActive ? "text-orange-600" : "text-gray-500"
               }`}
             >
-              <div className="relative">
-                <Icon size={20} />
-                {isActive && (
-                  <motion.div
-                    layoutId="worker-bottom-nav-indicator"
-                    className="absolute -top-3 left-1/2 -translate-x-1/2 w-8 h-1 bg-orange-500 rounded-full"
-                  />
-                )}
-              </div>
-              <span className="text-[10px] font-medium">{item.label}</span>
+              {isActive && (
+                <span className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-8 h-1 bg-orange-500 rounded-b-full" />
+              )}
+              <Icon size={20} className="pointer-events-none" />
+              <span className={`pointer-events-none text-[10px] ${isActive ? "font-bold" : "font-medium"}`}>
+                {item.label}
+              </span>
             </Link>
           );
         })}
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center gap-0.5 p-2 min-w-[56px] text-gray-500 hover:text-orange-600"
+          className="relative flex-1 h-full flex flex-col items-center justify-center gap-0.5 text-gray-500 active:bg-orange-50/70 touch-manipulation select-none"
         >
-          <div className="relative">
+          <div className="relative pointer-events-none">
             <Menu size={20} />
             {(unreadNotifs > 0 || unreadMessages > 0) && (
               <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white" />
             )}
           </div>
-          <span className="text-[10px] font-medium">Menu</span>
+          <span className="pointer-events-none text-[10px] font-medium">Menu</span>
         </button>
       </nav>
     </div>

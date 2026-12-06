@@ -8,6 +8,7 @@ const BASE_URL = import.meta.env.VITE_API_URL || "/api/v1";
 const api = axios.create({
   baseURL: BASE_URL,
   withCredentials: true,
+  timeout: 15000,
   headers: {
     "Content-Type": "application/json",
   },
@@ -45,7 +46,11 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      !String(originalRequest.url || "").includes("/auth/refresh-token")
+    ) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });

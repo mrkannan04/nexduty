@@ -1,5 +1,4 @@
 import { forwardRef } from "react";
-import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 
 const variants = {
@@ -38,18 +37,17 @@ const Button = forwardRef(
     ref
   ) => {
     return (
-      <motion.button
+      <button
         ref={ref}
         type={type}
         onClick={onClick}
         disabled={disabled || isLoading}
-        whileHover={{ scale: disabled || isLoading ? 1 : 1.02 }}
-        whileTap={{ scale: disabled || isLoading ? 1 : 0.98 }}
         className={`
           inline-flex items-center justify-center gap-2 font-semibold
-          transition-all duration-200 outline-none
-          focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2
-          disabled:opacity-60 disabled:cursor-not-allowed
+          cursor-pointer touch-manipulation select-none
+          transition-transform duration-150 active:scale-[0.98] md:hover:scale-[1.01]
+          outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2
+          disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100
           ${variants[variant]}
           ${sizes[size]}
           ${fullWidth ? "w-full" : ""}
@@ -59,7 +57,7 @@ const Button = forwardRef(
       >
         {isLoading && <Loader2 className="animate-spin" size={18} />}
         {children}
-      </motion.button>
+      </button>
     );
   }
 );

@@ -64,45 +64,95 @@ export default function WorkerProfile() {
   const [tempEdu, setTempEdu] = useState("");
   const [tempSkill, setTempSkill] = useState("");
 
+  const buildFormFromProfile = (prof) => ({
+    fullName: prof.fullName || "",
+    phone: prof.user?.phone || user?.phone || "",
+    age: prof.age || "",
+    photoUrl: prof.photoUrl || prof.photo?.url || "",
+    gender: prof.gender || "",
+    dob: prof.dob ? String(prof.dob).split("T")[0] : "",
+    bio: prof.bio || "",
+    hourlyRate: prof.hourlyRate || 0,
+    dailyRate: prof.dailyRate || 0,
+    monthlySalary: prof.monthlySalary || 0,
+    primarySkill: prof.primarySkill?.name || prof.primarySkill || "",
+    languages: prof.languages || [],
+    education: prof.education || [],
+    workType: prof.workTypes || prof.workType || [],
+    availability: prof.availability || [],
+    isImmediateJoining: prof.isImmediateJoining || false,
+    emergencyContact: prof.emergencyContact || {
+      name: prof.emergencyName || "",
+      phone: prof.emergencyPhone || "",
+      relation: prof.emergencyRelation || "",
+    },
+    customCategory: prof.customCategory
+      ? String(prof.customCategory)
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [],
+  });
+
+  const getCacheKey = () => {
+    const uid = user?._id || user?.id;
+    return uid ? `nexduty_wp_cache_${uid}` : null;
+  };
+
   const fetchProfileAndReviews = async () => {
+    const cacheKey = getCacheKey();
     try {
       const profileRes = await api.get("/worker/profile");
-      const prof = profileRes?.data?.data?.profile;
-      if (prof) {
-        setProfile(prof);
+      let prof = profileRes?.data?.data?.profile;
 
-        // Pre-fill edit forms
-        setFormData({
-          fullName: prof.fullName || "",
-          phone: prof.user?.phone || user?.phone || "",
-          age: prof.age || "",
-          photoUrl: prof.photoUrl || prof.photo?.url || "",
-          gender: prof.gender || "",
-          dob: prof.dob ? prof.dob.split("T")[0] : "",
-          bio: prof.bio || "",
-          hourlyRate: prof.hourlyRate || 0,
-          dailyRate: prof.dailyRate || 0,
-          monthlySalary: prof.monthlySalary || 0,
-          primarySkill: prof.primarySkill?.name || prof.primarySkill || "",
-          languages: prof.languages || [],
-          education: prof.education || [],
-          workType: prof.workTypes || prof.workType || [],
-          availability: prof.availability || [],
-          isImmediateJoining: prof.isImmediateJoining || false,
-          emergencyContact: prof.emergencyContact || { name: "", phone: "", relation: "" },
-          customCategory: prof.customCategory ? prof.customCategory.split(", ") : [],
-        });
+      if (prof) {
+        // Fallback merge ONLY when serverless memoryStore returned an empty skeleton without persisted DB rows
+        const looksEmptyStub =
+          !prof.primarySkill &&
+          !prof.dailyRate &&
+          !prof.hourlyRate &&
+          !prof.bio &&
+          (!prof.languages || prof.languages.length === 0) &&
+          !prof.emergencyContact?.name;
+        if (looksEmptyStub && cacheKey) {
+          try {
+            const cachedRaw = sessionStorage.getItem(cacheKey);
+            if (cachedRaw) {
+              const cachedProf = JSON.parse(cachedRaw);
+              prof = { ...prof, ...cachedProf };
+            }
+          } catch {}
+        } else if (cacheKey) {
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(prof));
+          } catch {}
+        }
+
+        setProfile(prof);
+        setFormData(buildFormFromProfile(prof));
 
         // Load reviews using correct worker profile ID
-        if (prof?._id) {
-          const reviewsRes = await api.get(`/reviews/worker/${prof._id}`);
-          setReviews(reviewsRes.data.data?.reviews || []);
+        const profileId = prof?._id || prof?.id;
+        if (profileId) {
+          const reviewsRes = await api.get(`/reviews/worker/${profileId}`).catch(() => null);
+          setReviews(reviewsRes?.data?.data?.reviews || []);
         }
       } else {
         setProfile(null);
       }
     } catch (error) {
       console.error(error);
+      if (cacheKey) {
+        try {
+          const cachedRaw = sessionStorage.getItem(cacheKey);
+          if (cachedRaw) {
+            const cachedProf = JSON.parse(cachedRaw);
+            setProfile(cachedProf);
+            setFormData(buildFormFromProfile(cachedProf));
+            return;
+          }
+        } catch {}
+      }
       setProfile(null);
     } finally {
       setIsLoading(false);
@@ -111,7 +161,7 @@ export default function WorkerProfile() {
 
   useEffect(() => {
     fetchProfileAndReviews();
-  }, []);
+  }, [user?._id, user?.id]);
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files[0];
@@ -125,7 +175,15 @@ export default function WorkerProfile() {
       const res = await api.post("/worker/photo", fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      setProfile((prev) => ({ ...prev, photo: res.data.data.photo }));
+      const photoObj = res.data.data.photo;
+      setProfile((prev) => {
+        const next = { ...prev, photo: photoObj, photoUrl: photoObj?.url || prev?.photoUrl };
+        const cacheKey = getCacheKey();
+        if (cacheKey) {
+          try { sessionStorage.setItem(cacheKey, JSON.stringify(next)); } catch {}
+        }
+        return next;
+      });
       toast.success("Profile photo updated!");
     } catch {
       toast.error("Failed to upload photo");
@@ -142,16 +200,30 @@ export default function WorkerProfile() {
     }
     setIsSaving(true);
     try {
+      const cleanedCustomSkills = formData.customCategory
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join(", ");
+
       const payload = {
         ...formData,
-        customCategory: formData.customCategory.join(", "), // Backend expects a string
+        workTypes: formData.workType,
+        customCategory: cleanedCustomSkills,
       };
       const res = await api.put("/worker/profile", payload);
-      setProfile(res.data.data.profile);
+      const savedProfile = res.data?.data?.profile;
+      if (savedProfile) {
+        setProfile(savedProfile);
+        setFormData(buildFormFromProfile(savedProfile));
+        const cacheKey = getCacheKey();
+        if (cacheKey) {
+          try { sessionStorage.setItem(cacheKey, JSON.stringify(savedProfile)); } catch {}
+        }
+      }
       if (res.data?.data?.user) {
         dispatch(updateUser(res.data.data.user));
       } else {
-        dispatch(updateUser({ phone: formData.phone, fullName: formData.fullName }));
+        dispatch(updateUser({ phone: formData.phone, fullName: formData.fullName, isProfileComplete: true }));
       }
       setIsEditing(false);
       toast.success("Profile updated successfully!");

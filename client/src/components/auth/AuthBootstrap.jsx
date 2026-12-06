@@ -12,18 +12,29 @@ export default function AuthBootstrap({ children }) {
     let isMounted = true;
 
     const restoreSession = async () => {
+      let hydratedFromCache = false;
       try {
         let hasTabToken = false;
+        let cachedUser = null;
         try {
           hasTabToken = Boolean(
             sessionStorage.getItem("nexduty_token") ||
               sessionStorage.getItem("nexduty_refresh_token")
           );
+          const rawCached = sessionStorage.getItem("nexduty_user_cache");
+          if (rawCached) cachedUser = JSON.parse(rawCached);
         } catch {}
 
         if (!hasTabToken) {
           if (isMounted) dispatch(logoutUser());
           return;
+        }
+
+        // Hydrate UI immediately on refresh using cached session user while validating in background
+        if (cachedUser && (cachedUser._id || cachedUser.id) && isMounted) {
+          dispatch(setCredentials({ user: cachedUser }));
+          hydratedFromCache = true;
+          setIsLoading(false);
         }
 
         const response = await getMe();
@@ -36,7 +47,7 @@ export default function AuthBootstrap({ children }) {
           dispatch(logoutUser());
         }
       } catch {
-        if (isMounted) {
+        if (isMounted && !hydratedFromCache) {
           dispatch(logoutUser());
         }
       } finally {

@@ -1,6 +1,5 @@
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import { Outlet, NavLink, useNavigate, useLocation } from "react-router";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard,
   Users,
@@ -54,17 +53,12 @@ export default function AdminLayout() {
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-slate-900 flex font-sans">
       {/* Mobile Backdrop */}
-      <AnimatePresence>
-        {sidebarOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setSidebarOpen(false)}
-            className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-xs lg:hidden"
-          />
-        )}
-      </AnimatePresence>
+      <div
+        onClick={() => setSidebarOpen(false)}
+        className={`fixed inset-0 z-40 bg-slate-900/30 lg:hidden transition-opacity duration-200 ${
+          sidebarOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        }`}
+      />
 
       {/* Clean White Sidebar */}
       <aside
@@ -217,7 +211,15 @@ export default function AdminLayout() {
         {/* Dynamic Route Content */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">
-            <Outlet />
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center min-h-[45vh]">
+                  <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

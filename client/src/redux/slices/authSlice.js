@@ -10,6 +10,29 @@ const initialState = {
   isInitialized: false,
 };
 
+const saveCachedUser = (user) => {
+  try {
+    if (user) {
+      sessionStorage.setItem("nexduty_user_cache", JSON.stringify(user));
+    }
+  } catch {}
+};
+
+const clearSessionStorageAuth = () => {
+  try {
+    sessionStorage.removeItem("nexduty_token");
+    sessionStorage.removeItem("nexduty_refresh_token");
+    sessionStorage.removeItem("nexduty_user_cache");
+    sessionStorage.removeItem("nexduty_loc_synced");
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith("nexduty_wp_cache_")) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch {}
+};
+
 const authSlice = createSlice({
   name: "auth",
   initialState,
@@ -30,16 +53,14 @@ const authSlice = createSlice({
         state.user = user;
         state.roles = user.roles || (user.role ? [user.role] : []);
         state.activeRole = user.activeRole || user.role || state.roles[0] || null;
+        saveCachedUser(user);
       }
       state.isAuthenticated = true;
       state.error = null;
       state.isInitialized = true;
     },
     logoutUser: (state) => {
-      try {
-        sessionStorage.removeItem("nexduty_token");
-        sessionStorage.removeItem("nexduty_refresh_token");
-      } catch { }
+      clearSessionStorageAuth();
       state.user = null;
       state.roles = [];
       state.activeRole = null;
@@ -61,18 +82,25 @@ const authSlice = createSlice({
       state.user = { ...state.user, ...action.payload };
       if (action.payload.roles) state.roles = action.payload.roles;
       if (action.payload.activeRole) state.activeRole = action.payload.activeRole;
+      saveCachedUser(state.user);
     },
     // Switch active role in Redux state (after API call)
     setActiveRole: (state, action) => {
       state.activeRole = action.payload;
-      if (state.user) state.user.activeRole = action.payload;
+      if (state.user) {
+        state.user.activeRole = action.payload;
+        saveCachedUser(state.user);
+      }
     },
     // Add a new role to the roles array
     addRole: (state, action) => {
       if (!state.roles.includes(action.payload)) {
         state.roles.push(action.payload);
       }
-      if (state.user) state.user.roles = state.roles;
+      if (state.user) {
+        state.user.roles = state.roles;
+        saveCachedUser(state.user);
+      }
     },
   },
 });
