@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Briefcase,
@@ -6,7 +6,6 @@ import {
   Clock,
   X,
   Check,
-  Zap,
   Volume2,
   VolumeX,
   Building2,
@@ -39,8 +38,13 @@ export default function InboundJobAlert() {
 
   const dismissedIdsRef = useRef(new Set());
   const activeJobIdRef = useRef(null);
+  const isMutedRef = useRef(isMuted);
 
-  const triggerOrderPopup = (job, message) => {
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+  }, [isMuted]);
+
+  const triggerOrderPopup = useCallback((job, message) => {
     const jId = job?.id || job?._id;
     if (!jId || dismissedIdsRef.current.has(jId) || activeJobIdRef.current === jId) {
       return;
@@ -49,14 +53,14 @@ export default function InboundJobAlert() {
     activeJobIdRef.current = jId;
     setIncomingJob(job);
     setTimeLeft(ORDER_TIMEOUT_SEC);
-    if (!isMuted) {
+    if (!isMutedRef.current) {
       startRingingLoop();
     }
     toast.info(message || `New Work Order: ${job.title}`, {
       icon: "🔔",
       duration: 5000,
     });
-  };
+  }, []);
 
   // Unlock Web Audio on first user interaction so browser autoplay allows ringtone
   useEffect(() => {
@@ -93,7 +97,7 @@ export default function InboundJobAlert() {
       socket.off("job:new-request", handleNewRequest);
       socket.off("job:status-changed", handleStatusChanged);
     };
-  }, [socket, isMuted]);
+  }, [socket, triggerOrderPopup]);
 
   // Polling backup every 3s (essential on Vercel serverless where WebSockets don't persist)
   useEffect(() => {
@@ -116,7 +120,7 @@ export default function InboundJobAlert() {
     checkPendingJobs();
     const poll = setInterval(checkPendingJobs, 3000);
     return () => clearInterval(poll);
-  }, [activeRole]);
+  }, [activeRole, triggerOrderPopup]);
 
   // 30-second countdown timer like Rapido/Zomato
   useEffect(() => {

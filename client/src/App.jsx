@@ -1,12 +1,10 @@
-import { useEffect } from "react";
 import { BrowserRouter } from "react-router";
-import { Provider, useSelector } from "react-redux";
+import { Provider } from "react-redux";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { store } from "./redux/store.js";
 import AppRoutes from "./routes/AppRoutes.jsx";
 import AuthBootstrap from "./components/auth/AuthBootstrap.jsx";
-import { selectCurrentUser } from "./redux/slices/authSlice.js";
 
 const queryClient = new QueryClient({
   defaultOptions: {

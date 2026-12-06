@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { motion } from "framer-motion";
 import { Briefcase, HardHat, ChevronRight, Sparkles } from "lucide-react";
 import { useDispatch } from "react-redux";
-import { setCredentials, updateUser } from "../../redux/slices/authSlice.js";
+import { updateUser } from "../../redux/slices/authSlice.js";
 import { setRole as setRoleApi } from "../../api/auth.js";
 import api from "../../api/axios.js";
 import { Toaster, toast } from "sonner";

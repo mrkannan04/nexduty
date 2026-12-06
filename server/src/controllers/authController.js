@@ -114,7 +114,7 @@ const sendOtp = asyncHandler(async (req, res) => {
   const { phone, role } = req.body;
   if (!phone) throw new ApiError(400, "Phone number is required");
 
-  const validRoles = ["ready2work", "give2work", "admin"];
+  const validRoles = ["ready2work", "give2work"];
   const selectedRole = validRoles.includes(role) ? role : "ready2work";
 
   const isDevMode =
@@ -184,19 +184,22 @@ const sendOtp = asyncHandler(async (req, res) => {
 
   console.log(`\n🔑 [OTP DISPATCHED] Phone: ${phone} | Role: ${selectedRole} | Registered: ${isExistingUser} | Code: ${otpCode}\n`);
 
+  const showDemoOtp = isDevMode || !twilioSent;
   return res.status(200).json(
     new ApiResponse(
       200,
       {
-        mockMode: isDevMode || !twilioSent,
-        devOtp: otpCode,
+        mockMode: showDemoOtp,
+        ...(showDemoOtp ? { devOtp: otpCode } : {}),
         isExistingUser,
         isProfileComplete: isExistingUser,
         selectedRole,
       },
-      isExistingUser
-        ? `Welcome back! Enter verification code (${otpCode}) to log in.`
-        : `New number detected. Enter verification code (${otpCode}) to register.`
+      showDemoOtp
+        ? isExistingUser
+          ? `Welcome back! Enter verification code (${otpCode}) to log in.`
+          : `New number detected. Enter verification code (${otpCode}) to register.`
+        : "Verification code sent via SMS."
     )
   );
 });
@@ -216,7 +219,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
   const memOtp = memoryStore.otps.get(phone);
   const isMemValid = memOtp && memOtp.otp === otp && new Date() <= memOtp.expires;
 
-  const validRoles = ["ready2work", "give2work", "admin"];
+  const validRoles = ["ready2work", "give2work"];
   const requestedRole = validRoles.includes(role)
     ? role
     : validRoles.includes(memOtp?.role)
@@ -347,7 +350,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
 // ─────────────────────────────────────────
 const setRole = asyncHandler(async (req, res) => {
   const { role } = req.body;
-  const validRoles = ["ready2work", "give2work", "admin"];
+  const validRoles = ["ready2work", "give2work"];
   if (!validRoles.includes(role)) throw new ApiError(400, "Invalid role");
 
   let updatedUser = null;
@@ -453,12 +456,17 @@ const addSecondRole = asyncHandler(async (req, res) => {
 // ─────────────────────────────────────────
 const switchRole = asyncHandler(async (req, res) => {
   const { role } = req.body;
+  const userRoles = Array.isArray(req.user?.roles) ? req.user.roles : [];
+  const allowedSwitchRoles = ["ready2work", "give2work"];
+  if (!allowedSwitchRoles.includes(role) && !(role === "admin" && userRoles.includes("admin"))) {
+    throw new ApiError(403, "Not allowed to switch to this role");
+  }
 
   let updatedUser = null;
   if (getIsPostgresConnected()) {
     try {
       const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-      if (user && !user.roles.includes(role)) {
+      if (user && !user.roles.includes(role) && allowedSwitchRoles.includes(role)) {
         await prisma.user.update({
           where: { id: req.user.id },
           data: { roles: [...user.roles, role] },
@@ -476,7 +484,7 @@ const switchRole = asyncHandler(async (req, res) => {
 
   if (!updatedUser) {
     const memUser = memoryStore.users.get(req.user.id) || req.user;
-    if (!memUser.roles.includes(role)) {
+    if (!memUser.roles.includes(role) && allowedSwitchRoles.includes(role)) {
       memUser.roles.push(role);
     }
     memUser.activeRole = role;
@@ -528,6 +536,17 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
     }
     if (!user) {
       user = memoryStore.users.get(userId) || null;
+    }
+
+    if (!user || user.isActive === false) {
+      throw new ApiError(401, "Session invalid or account deactivated");
+    }
+    if (
+      Array.isArray(user.refreshTokens) &&
+      user.refreshTokens.length > 0 &&
+      !user.refreshTokens.includes(incomingRefreshToken)
+    ) {
+      throw new ApiError(401, "Refresh token has been revoked");
     }
 
     const { accessToken, refreshToken: newRefreshToken } =

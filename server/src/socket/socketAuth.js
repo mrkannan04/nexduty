@@ -54,10 +54,13 @@ const socketAuthMiddleware = async (socket, next) => {
     }
 
     if (!user) {
+      if (process.env.NODE_ENV === "production") {
+        return next(new Error("Unauthorized: user session invalid"));
+      }
       // Dev-safe reconstructed session from valid JWT
       user = {
         id: userId,
-        phone: "+919999999999",
+        phone: "",
         role: decoded?.role || "ready2work",
         activeRole: decoded?.role || "ready2work",
         isActive: true,

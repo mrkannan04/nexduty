@@ -175,6 +175,10 @@ export const getMessages = asyncHandler(async (req, res) => {
   const skip = (page - 1) * limit;
 
   if (!getIsPostgresConnected()) {
+    const conv = memConversations.get(conversationId);
+    if (!conv || !conv.participantIds?.includes(req.user.id)) {
+      throw new ApiError(403, "You are not part of this conversation");
+    }
     const msgs = memMessages.get(conversationId) || [];
     msgs.forEach((m) => {
       if (m.receiverId === req.user.id && !m.isRead) {
@@ -231,6 +235,9 @@ export const sendMessage = asyncHandler(async (req, res) => {
 
   if (!getIsPostgresConnected()) {
     const conv = memConversations.get(conversationId);
+    if (!conv || !conv.participantIds?.includes(req.user.id)) {
+      throw new ApiError(403, "You are not part of this conversation");
+    }
     const recipientId = conv?.participantIds?.find((id) => id !== req.user.id);
     const senderInfo = resolveMemUserSummary(req.user.id);
     const senderLabel =
@@ -330,14 +337,47 @@ export const sendMessage = asyncHandler(async (req, res) => {
 // POST /api/v1/chat/ai
 // ─────────────────────────────────────────
 export const askNexAi = asyncHandler(async (req, res) => {
-  const { message = "", role } = req.body || {};
-  const text = String(message).trim().toLowerCase();
+  const { message = "", prompt = "", role } = req.body || {};
+  const text = String(message || prompt).trim().toLowerCase();
   const activeRole = role || req.user.activeRole || req.user.role || "ready2work";
   const isWorker = activeRole === "ready2work";
 
-  // Pull live context for accurate responses
-  const { wallet } = memoryStore.getWallet(req.user.id, activeRole);
-  const myJobs = memoryStore.getJobs(req.user.id, activeRole);
+  // Pull live context for accurate responses (Postgres when connected, memoryStore fallback)
+  let wallet = { balance: 0, totalEarned: 0 };
+  let myJobs = [];
+  if (getIsPostgresConnected()) {
+    try {
+      const dbWallet = await prisma.wallet.findUnique({ where: { userId: req.user.id } });
+      if (dbWallet) wallet = dbWallet;
+      if (isWorker) {
+        const wp = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
+        if (wp) {
+          myJobs = await prisma.job.findMany({
+            where: { workerId: wp.id },
+            include: { employer: true, worker: true },
+            orderBy: { createdAt: "desc" },
+            take: 25,
+          });
+        }
+      } else {
+        const ep = await prisma.employerProfile.findUnique({ where: { userId: req.user.id } });
+        if (ep) {
+          myJobs = await prisma.job.findMany({
+            where: { employerId: ep.id },
+            include: { employer: true, worker: true },
+            orderBy: { createdAt: "desc" },
+            take: 25,
+          });
+        }
+      }
+    } catch {
+      wallet = memoryStore.getWallet(req.user.id, activeRole).wallet;
+      myJobs = memoryStore.getJobs(req.user.id, activeRole);
+    }
+  } else {
+    wallet = memoryStore.getWallet(req.user.id, activeRole).wallet;
+    myJobs = memoryStore.getJobs(req.user.id, activeRole);
+  }
   const activeJobs = myJobs.filter((j) => ["pending", "accepted", "started"].includes(j.status));
   const completedCount = myJobs.filter((j) => j.status === "completed").length;
 

@@ -216,11 +216,8 @@ export const verifyWorker = async (req, res, next) => {
       new ApiResponse(200, { worker }, `Worker marked as ${status}`)
     );
   } catch (error) {
-    const worker = memoryStore.workerProfiles.get(req.params.id);
-    if (worker) worker.verificationStatus = req.body?.status || "verified";
-    res.status(200).json(
-      new ApiResponse(200, { worker }, `Worker status updated`)
-    );
+    if (error instanceof ApiError || error?.statusCode) return next(error);
+    next(new ApiError(404, "Worker profile not found"));
   }
 };
 
@@ -436,12 +433,8 @@ export const banUser = async (req, res, next) => {
 
     res.status(200).json(new ApiResponse(200, { user }, "User has been banned"));
   } catch (error) {
-    const user = memoryStore.users.get(req.params.id);
-    if (user) {
-      user.isBanned = true;
-      user.banReason = req.body?.reason || "Policy violation";
-    }
-    res.status(200).json(new ApiResponse(200, { user }, "User has been banned"));
+    if (error instanceof ApiError || error?.statusCode) return next(error);
+    next(new ApiError(404, "User not found"));
   }
 };
 
@@ -470,12 +463,8 @@ export const unbanUser = async (req, res, next) => {
 
     res.status(200).json(new ApiResponse(200, { user }, "User has been unbanned"));
   } catch (error) {
-    const user = memoryStore.users.get(req.params.id);
-    if (user) {
-      user.isBanned = false;
-      user.banReason = null;
-    }
-    res.status(200).json(new ApiResponse(200, { user }, "User has been unbanned"));
+    if (error instanceof ApiError || error?.statusCode) return next(error);
+    next(new ApiError(404, "User not found"));
   }
 };
 
@@ -616,14 +605,8 @@ export const resolveComplaint = async (req, res, next) => {
       new ApiResponse(200, { complaint }, "Complaint resolved successfully")
     );
   } catch (error) {
-    const complaint = memoryStore.complaints.get(req.params.id);
-    if (complaint) {
-      complaint.status = "resolved";
-      complaint.resolveNote = req.body?.resolveNote || "Resolved by admin";
-    }
-    res.status(200).json(
-      new ApiResponse(200, { complaint }, "Complaint resolved successfully")
-    );
+    if (error instanceof ApiError || error?.statusCode) return next(error);
+    next(new ApiError(404, "Complaint not found"));
   }
 };
 

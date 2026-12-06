@@ -1,11 +1,10 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router";
-import { motion, AnimatePresence } from "framer-motion";
-import { ShieldCheck, RefreshCw, ChevronRight, Zap, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { motion } from "framer-motion";
+import { ShieldCheck, ChevronRight, ArrowLeft } from "lucide-react";
 import { useDispatch } from "react-redux";
 import { setCredentials } from "../../redux/slices/authSlice.js";
 import { verifyOtp, sendOtp } from "../../api/auth.js";
-import api from "../../api/axios.js";
 import { Toaster, toast } from "sonner";
 
 const OTP_LENGTH = 6;
@@ -70,7 +69,7 @@ export default function OTPVerify() {
       const code = res.data?.data?.devOtp;
       toast.success(code ? `OTP resent: ${code}` : "OTP resent!");
       setResendTimer(30);
-    } catch (err) {
+    } catch {
       toast.error("Failed to resend code");
     }
   };

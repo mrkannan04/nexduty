@@ -28,10 +28,12 @@ const errorHandler = (err, req, res, next) => {
     error = new ApiError(statusCode, message, error?.errors || [], err.stack);
   }
 
-  // Define response payload
+  // Define safe response payload (never leak stack traces in production)
   const response = {
-    ...error,
+    statusCode: error.statusCode,
+    success: false,
     message: error.message,
+    ...(Array.isArray(error.errors) && error.errors.length > 0 ? { errors: error.errors } : {}),
     ...(process.env.NODE_ENV === "development" ? { stack: error.stack } : {}),
   };
 

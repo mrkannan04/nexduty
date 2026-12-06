@@ -437,6 +437,33 @@ export const getJobs = async (req, res, next) => {
   }
 };
 
+// Authorization guard helper: prevents cross-user IDOR on work tickets
+const isJobParticipant = (job, user, { allowPendingBroadcast = false, requireWorker = false } = {}) => {
+  if (!job || !user) return false;
+  if (user.role === "admin") return true;
+  const employerUid = job.employerUserId || job.employer?.userId || job.employerProfile?.userId;
+  const workerUid = job.workerUserId || job.worker?.userId || job.workerProfile?.userId;
+  if (requireWorker) {
+    if (workerUid && workerUid === user.id) return true;
+    const wp = memoryStore.workerProfiles.get(user.id);
+    return Boolean(wp && job.workerId === wp.id);
+  }
+  if (employerUid === user.id || workerUid === user.id) return true;
+  const wp = memoryStore.workerProfiles.get(user.id);
+  const ep = memoryStore.employerProfiles.get(user.id);
+  if (wp && job.workerId === wp.id) return true;
+  if (ep && job.employerId === ep.id) return true;
+  if (
+    allowPendingBroadcast &&
+    user.role === "ready2work" &&
+    job.isBroadcast &&
+    job.status === "pending"
+  ) {
+    return true;
+  }
+  return false;
+};
+
 // @desc    Get job by ID
 // @route   GET /api/v1/jobs/:id
 // @access  Private
@@ -445,6 +472,9 @@ export const getJobById = async (req, res, next) => {
     if (!getIsPostgresConnected()) {
       const job = memoryStore.getJobById(req.params.id);
       if (!job) return next(new AppError("Job not found", 404));
+      if (!isJobParticipant(job, req.user, { allowPendingBroadcast: true })) {
+        return next(new AppError("Not authorized to view this job", 403));
+      }
       return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
     }
 
@@ -463,9 +493,16 @@ export const getJobById = async (req, res, next) => {
     if (!job) {
       const fallbackJob = memoryStore.getJobById(req.params.id);
       if (fallbackJob) {
+        if (!isJobParticipant(fallbackJob, req.user, { allowPendingBroadcast: true })) {
+          return next(new AppError("Not authorized to view this job", 403));
+        }
         return res.status(200).json({ status: "success", data: { job: formatJob(fallbackJob) } });
       }
       return next(new AppError("Job not found", 404));
+    }
+
+    if (!isJobParticipant(job, req.user, { allowPendingBroadcast: true })) {
+      return next(new AppError("Not authorized to view this job", 403));
     }
 
     res.status(200).json({
@@ -473,10 +510,6 @@ export const getJobById = async (req, res, next) => {
       data: { job: formatJob(job) },
     });
   } catch (error) {
-    const job = memoryStore.getJobById(req.params.id);
-    if (job) {
-      return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
-    }
     next(error);
   }
 };
@@ -633,6 +666,9 @@ export const startJob = async (req, res, next) => {
     if (!getIsPostgresConnected()) {
       const job = memoryStore.getJobById(req.params.id);
       if (!job) return next(new AppError("Job not found", 404));
+      if (!isJobParticipant(job, req.user, { requireWorker: true })) {
+        return next(new AppError("Not authorized to start this job", 403));
+      }
       if (startOtp && job.startOtp && String(startOtp).trim() !== String(job.startOtp)) {
         return next(new AppError("Invalid 4-digit Start PIN from employer", 400));
       }
@@ -692,6 +728,9 @@ export const completeJob = async (req, res, next) => {
 
     if (!getIsPostgresConnected()) {
       if (!rawJob) return next(new AppError("Job not found", 404));
+      if (!isJobParticipant(rawJob, req.user, { requireWorker: true })) {
+        return next(new AppError("Not authorized to complete this job", 403));
+      }
 
       const amount = rawJob.negotiatedPrice || rawJob.budget || 2500;
       const platformFee = Math.round(amount * 0.05);
@@ -848,17 +887,31 @@ export const rejectJob = async (req, res, next) => {
     const { rejectionReason } = req.body || {};
     if (!getIsPostgresConnected()) {
       const job = memoryStore.getJobById(req.params.id);
-      if (job) {
-        job.status = "rejected";
-        job.rejectionReason = rejectionReason || "Declined by worker";
-        memoryStore.saveToDisk();
-        await notifyEmployerJobStatus(job, "rejected", "Worker declined this work ticket.");
+      if (!job) return next(new AppError("Job not found", 404));
+      if (!isJobParticipant(job, req.user, { allowPendingBroadcast: true })) {
+        return next(new AppError("Not authorized to reject this job", 403));
       }
+      job.status = "rejected";
+      job.rejectionReason = rejectionReason || "Declined by worker";
+      memoryStore.saveToDisk();
+      await notifyEmployerJobStatus(job, "rejected", "Worker declined this work ticket.");
       return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
     }
 
+    const workerProfile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
+    const existing = await prisma.job.findFirst({
+      where: {
+        id: req.params.id,
+        OR: [
+          ...(workerProfile ? [{ workerId: workerProfile.id }] : []),
+          { isBroadcast: true, status: "pending" },
+        ],
+      },
+    });
+    if (!existing) return next(new AppError("Job not found or unauthorized", 403));
+
     const job = await prisma.job.update({
-      where: { id: req.params.id },
+      where: { id: existing.id },
       data: {
         status: "rejected",
         rejectionReason: rejectionReason || "Declined by worker",
@@ -870,12 +923,7 @@ export const rejectJob = async (req, res, next) => {
 
     res.status(200).json({ status: "success", data: { job: formatJob(job) } });
   } catch (error) {
-    const job = memoryStore.getJobById(req.params.id);
-    if (job) {
-      job.status = "rejected";
-      await notifyEmployerJobStatus(job, "rejected", "Worker declined this work ticket.");
-    }
-    res.status(200).json({ status: "success", data: { job: formatJob(job) } });
+    next(error);
   }
 };
 
@@ -884,28 +932,40 @@ export const rejectJob = async (req, res, next) => {
 // @access  Private
 export const negotiatePrice = async (req, res, next) => {
   try {
-    const { proposedPrice } = req.body;
+    const { proposedPrice } = req.body || {};
     const price = Number(proposedPrice);
-    if (!price || price <= 0) {
+    if (!Number.isFinite(price) || price <= 0 || price > 10000000) {
       return next(new AppError("Invalid proposed price", 400));
     }
 
     if (!getIsPostgresConnected()) {
       const job = memoryStore.getJobById(req.params.id);
-      if (job) job.negotiatedPrice = price;
+      if (!job) return next(new AppError("Job not found", 404));
+      if (!isJobParticipant(job, req.user)) {
+        return next(new AppError("Not authorized to negotiate this job", 403));
+      }
+      job.negotiatedPrice = price;
+      memoryStore.saveToDisk();
       return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
     }
 
-    const job = await prisma.job.update({
+    const existing = await prisma.job.findUnique({
       where: { id: req.params.id },
+      include: { employer: true, worker: true },
+    });
+    if (!existing) return next(new AppError("Job not found", 404));
+    if (!isJobParticipant(existing, req.user)) {
+      return next(new AppError("Not authorized to negotiate this job", 403));
+    }
+
+    const job = await prisma.job.update({
+      where: { id: existing.id },
       data: { negotiatedPrice: price },
     });
 
     res.status(200).json({ status: "success", data: { job: formatJob(job) } });
   } catch (error) {
-    const job = memoryStore.getJobById(req.params.id);
-    if (job) job.negotiatedPrice = Number(req.body?.proposedPrice) || job.budget;
-    res.status(200).json({ status: "success", data: { job: formatJob(job) } });
+    next(error);
   }
 };
 
@@ -917,25 +977,33 @@ export const cancelJob = async (req, res, next) => {
     const reason = req.body?.cancellationReason || "Cancelled by user";
     if (!getIsPostgresConnected()) {
       const job = memoryStore.getJobById(req.params.id);
-      if (job) {
-        job.status = "cancelled";
-        job.cancellationReason = reason;
-        memoryStore.saveToDisk();
-        await notifyEmployerJobStatus(job, "cancelled", `Job cancelled: ${reason}`);
-        if (job.workerUserId) {
-          emitToUser(io, job.workerUserId, "job:status-changed", {
-            jobId: job.id,
-            job: formatJob(job),
-            status: "cancelled",
-            message: `Job cancelled: ${reason}`,
-          });
-        }
+      if (!job) return next(new AppError("Job not found", 404));
+      if (!isJobParticipant(job, req.user)) {
+        return next(new AppError("Not authorized to cancel this job", 403));
+      }
+      job.status = "cancelled";
+      job.cancellationReason = reason;
+      memoryStore.saveToDisk();
+      await notifyEmployerJobStatus(job, "cancelled", `Job cancelled: ${reason}`);
+      if (job.workerUserId) {
+        emitToUser(io, job.workerUserId, "job:status-changed", {
+          jobId: job.id,
+          job: formatJob(job),
+          status: "cancelled",
+          message: `Job cancelled: ${reason}`,
+        });
       }
       return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
     }
 
-    const job = await prisma.job.findUnique({ where: { id: req.params.id } });
+    const job = await prisma.job.findUnique({
+      where: { id: req.params.id },
+      include: { employer: true, worker: true },
+    });
     if (!job) return next(new AppError("Job not found", 404));
+    if (!isJobParticipant(job, req.user)) {
+      return next(new AppError("Not authorized to cancel this job", 403));
+    }
 
     const updatedJob = await prisma.job.update({
       where: { id: job.id },
@@ -962,9 +1030,7 @@ export const cancelJob = async (req, res, next) => {
       data: { job: formatJob(updatedJob) },
     });
   } catch (error) {
-    const job = memoryStore.getJobById(req.params.id);
-    if (job) job.status = "cancelled";
-    res.status(200).json({ status: "success", data: { job: formatJob(job) } });
+    next(error);
   }
 };
 

@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
-  Building2, Mail, MapPin, Award, Briefcase, Shield,
-  Edit3, Camera, Save, X, Globe, FileText, Phone,
+  Building2, Mail, MapPin, Award, Shield,
+  Edit3, Camera, Save, X, Globe, Phone,
 } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
 import { selectCurrentUser, updateUser } from "../../redux/slices/authSlice.js";
@@ -54,7 +54,7 @@ export default function EmployerProfile() {
       })
       .catch(() => toast.error("Failed to load employer profile"))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [user?.phone]);
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files[0];

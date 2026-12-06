@@ -22,6 +22,7 @@ import chatRoutes from "./routes/chatRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 
 const app = express();
+app.set("trust proxy", 1); // Required behind Vercel reverse proxy for rate limiting & req.ip
 
 // Security Middlewares
 app.use(helmet());
@@ -31,9 +32,9 @@ const allowedOrigins = [
   process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : null,
-  "http://localhost:5173",
-  "http://localhost:5174",
-  "http://localhost:5175",
+  ...(process.env.NODE_ENV !== "production"
+    ? ["http://localhost:5173", "http://localhost:5174", "http://localhost:5175"]
+    : []),
 ].filter(Boolean);
 
 app.use(
@@ -41,11 +42,10 @@ app.use(
     origin: (origin, callback) => {
       // Allow same-origin / server-to-server requests with no origin header
       if (!origin) return callback(null, true);
-      if (
-        allowedOrigins.includes(origin) ||
-        origin.startsWith("http://localhost:") ||
-        origin.endsWith(".vercel.app")
-      ) {
+      const isDevLocal =
+        process.env.NODE_ENV !== "production" && origin.startsWith("http://localhost:");
+      const isOwnVercelPreview = /^https:\/\/nexduty[a-z0-9-]*\.vercel\.app$/i.test(origin);
+      if (allowedOrigins.includes(origin) || isDevLocal || isOwnVercelPreview) {
         return callback(null, true);
       }
       return callback(new Error("Not allowed by CORS"));
@@ -116,14 +116,16 @@ const apiLimiter = rateLimit({
   skip: (req) => process.env.NODE_ENV !== "production" || req.path.startsWith("/auth"),
 });
 
-// Stricter limit for auth routes (disabled in dev to avoid friction during testing)
+// Stricter limit for login/OTP routes (disabled in dev to avoid friction during testing)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: process.env.NODE_ENV === "production" ? 20 : 200,
+  max: process.env.NODE_ENV === "production" ? 30 : 200,
   standardHeaders: true,
   legacyHeaders: false,
-  message: "Too many auth requests, please try again later.",
-  skip: () => process.env.NODE_ENV === "development", // Skip entirely in dev
+  message: { status: "error", message: "Too many auth requests, please try again later." },
+  skip: (req) =>
+    process.env.NODE_ENV === "development" ||
+    !["/send-otp", "/verify-otp", "/admin-login"].includes(req.path),
 });
 
 app.use("/api/v1/", apiLimiter);

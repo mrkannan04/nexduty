@@ -65,8 +65,8 @@ export const getWallet = async (req, res, next) => {
 export const createRazorpayOrder = async (req, res, next) => {
   try {
     const { amount } = req.body;
-    if (!amount || amount <= 0) {
-      return next(new AppError("Please provide a valid amount", 400));
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0 || Number(amount) > 500000) {
+      return next(new AppError("Please provide a valid amount between ₹1 and ₹5,00,000", 400));
     }
 
     if (!getIsPostgresConnected()) {
@@ -139,10 +139,27 @@ export const createRazorpayOrder = async (req, res, next) => {
 // @access  Private
 export const verifyPayment = async (req, res, next) => {
   try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
 
     if (!getIsPostgresConnected()) {
-      const creditAmt = Number(req.body?.amount) || 1000;
+      const creditAmt = Number(req.body?.amount);
+      if (!Number.isFinite(creditAmt) || creditAmt <= 0 || creditAmt > 500000) {
+        return next(new AppError("Please provide a valid positive payment amount", 400));
+      }
+      if (process.env.NODE_ENV === "production" && process.env.RAZORPAY_KEY_SECRET) {
+        if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+          return next(new AppError("Payment verification details missing", 400));
+        }
+        const expected = crypto
+          .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+          .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+          .digest("hex");
+        const sigBuf = Buffer.from(String(razorpay_signature));
+        const expBuf = Buffer.from(expected);
+        if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+          return next(new AppError("Payment signature verification failed", 400));
+        }
+      }
       const { wallet } = memoryStore.getWallet(req.user.id, req.user.role);
       wallet.balance += creditAmt;
       const transaction = memoryStore.addTransaction(wallet, {
@@ -168,12 +185,14 @@ export const verifyPayment = async (req, res, next) => {
     shasum.update(`${razorpay_order_id}|${razorpay_payment_id}`);
     const digest = shasum.digest("hex");
 
-    if (digest !== razorpay_signature) {
+    const sigBuf = Buffer.from(String(razorpay_signature));
+    const expBuf = Buffer.from(digest);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
       return next(new AppError("Payment signature verification failed", 400));
     }
 
     const transaction = await prisma.transaction.findFirst({
-      where: { razorpayOrderId: razorpay_order_id },
+      where: { razorpayOrderId: razorpay_order_id, userId: req.user.id },
     });
     if (!transaction) {
       return next(new AppError("Transaction record not found", 404));
@@ -203,12 +222,7 @@ export const verifyPayment = async (req, res, next) => {
       data: { wallet },
     });
   } catch (error) {
-    const { wallet } = memoryStore.getWallet(req.user.id, req.user.role);
-    res.status(200).json({
-      status: "success",
-      message: "Payment verified and wallet credited",
-      data: { wallet },
-    });
+    next(error);
   }
 };
 
@@ -245,7 +259,12 @@ export const updateBankAccount = async (req, res, next) => {
 
     const updatedWallet = await prisma.wallet.update({
       where: { id: wallet.id },
-      data: { bankAccount },
+      data: {
+        bankAccountNumber: String(bankAccount.accountNumber),
+        bankIfsc: String(bankAccount.ifsc),
+        bankName: String(bankAccount.bankName),
+        bankHolder: String(bankAccount.holder),
+      },
     });
 
     res.status(200).json({
@@ -261,13 +280,13 @@ export const updateBankAccount = async (req, res, next) => {
 export const withdrawFunds = async (req, res, next) => {
   try {
     const { amount, bankAccount, upiId } = req.body;
-    if (!amount || amount <= 0) {
-      return next(new AppError("Please provide a valid withdrawal amount", 400));
+    const amountNum = Number(amount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      return next(new AppError("Please provide a valid positive withdrawal amount", 400));
     }
 
     if (!getIsPostgresConnected()) {
       const { wallet } = memoryStore.getWallet(req.user.id, req.user.role);
-      const amountNum = Number(amount);
       if (amountNum > wallet.balance) {
         return next(new AppError("Insufficient balance for withdrawal", 400));
       }
@@ -288,17 +307,20 @@ export const withdrawFunds = async (req, res, next) => {
     }
 
     const wallet = await prisma.wallet.findUnique({ where: { userId: req.user.id } });
-    if (!wallet || wallet.balance < amount) {
+    if (!wallet || wallet.balance < amountNum) {
       return next(new AppError("Insufficient balance for withdrawal", 400));
     }
 
     const updatedWallet = await prisma.wallet.update({
       where: { id: wallet.id },
       data: {
-        balance: { decrement: amount },
-        pendingWithdrawal: { increment: amount },
-        ...(bankAccount && { bankAccount }),
-        ...(upiId && { upiId }),
+        balance: { decrement: amountNum },
+        pendingWithdrawal: { increment: amountNum },
+        ...(bankAccount?.accountNumber && { bankAccountNumber: String(bankAccount.accountNumber) }),
+        ...(bankAccount?.ifsc && { bankIfsc: String(bankAccount.ifsc) }),
+        ...(bankAccount?.bankName && { bankName: String(bankAccount.bankName) }),
+        ...(bankAccount?.holder && { bankHolder: String(bankAccount.holder) }),
+        ...(upiId && { upiId: String(upiId) }),
       },
     });
 
@@ -307,7 +329,7 @@ export const withdrawFunds = async (req, res, next) => {
         walletId: wallet.id,
         userId: req.user.id,
         type: "withdrawal",
-        amount,
+        amount: amountNum,
         description: `Withdrawal request to ${upiId ? "UPI: " + upiId : "Bank Account"}`,
         status: "pending",
       },
@@ -319,11 +341,6 @@ export const withdrawFunds = async (req, res, next) => {
       data: { wallet: updatedWallet, transaction },
     });
   } catch (error) {
-    const { wallet } = memoryStore.getWallet(req.user.id, req.user.role);
-    res.status(200).json({
-      status: "success",
-      message: "Withdrawal request recorded",
-      data: { wallet },
-    });
+    next(error);
   }
 };
