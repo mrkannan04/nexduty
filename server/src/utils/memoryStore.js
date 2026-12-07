@@ -251,6 +251,7 @@ class MemoryStore {
 
     Object.assign(wp, {
       ...cleanUpdates,
+      lastSeenAt: Date.now(),
       verificationStatus: wp.verificationStatus || "pending",
       isProfileComplete: Boolean(cleanUpdates.fullName || wp.fullName),
     });
@@ -363,23 +364,37 @@ class MemoryStore {
     const rawMaxDist = Number(maxDistance) || 25;
     const maxDistKm = rawMaxDist > 500 ? rawMaxDist / 1000 : rawMaxDist;
 
+    const onlineWindowMs = 5 * 60 * 1000;
+    const now = Date.now();
     const seen = new Set();
     let list = Array.from(this.workerProfiles.values()).filter((w) => {
       if (seen.has(w.id)) return false;
       seen.add(w.id);
 
       const owner = this.users.get(w.userId);
-      if (owner?.isBanned) return false;
+      if (!owner || owner.isBanned || owner.isActive === false) return false;
       // Only surface users who actually registered/logged in as a worker
-      if (owner && Array.isArray(owner.roles) && owner.roles.length > 0 && !owner.roles.includes("ready2work")) {
+      if (Array.isArray(owner.roles) && owner.roles.length > 0 && !owner.roles.includes("ready2work")) {
         return false;
       }
+
+      // Must be logged in (active token, not logged out) AND marked available & recently online
+      const hasSession =
+        owner.isLoggedIn !== false &&
+        Array.isArray(owner.refreshTokens) &&
+        owner.refreshTokens.length > 0;
+      const lastSeen =
+        w.lastSeenAt ||
+        owner.lastSeenAt ||
+        (owner.lastLogin ? new Date(owner.lastLogin).getTime() : 0);
+      const isOnlineNow = hasSession && now - lastSeen <= onlineWindowMs;
 
       const hasName = Boolean(w.fullName && w.fullName.trim());
       const hasLiveLocation = Boolean(w.locationLat && w.locationLng);
       return (
         w.verificationStatus !== "rejected" &&
-        w.isAvailable !== false &&
+        w.isAvailable === true &&
+        isOnlineNow &&
         (hasName || hasLiveLocation)
       );
     });

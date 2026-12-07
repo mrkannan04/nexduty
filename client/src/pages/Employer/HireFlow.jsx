@@ -11,6 +11,7 @@ import Button from "../../components/common/Button.jsx";
 import Input from "../../components/common/Input.jsx";
 import LocationPickerMap from "../../components/common/LocationPickerMap.jsx";
 import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
+import { detectCurrentSiteLocation, reverseGeocodeCoords as reverseGeoLookup } from "../../utils/geolocation.js";
 
 const STEPS = [
   { id: 1, label: "Work Details", icon: Clock },
@@ -61,15 +62,8 @@ export default function HireFlow() {
   const update = (key, value) => setForm((f) => ({ ...f, [key]: value }));
 
   const reverseGeocodeCoords = useCallback(async (lat, lng) => {
-    try {
-      const geoRes = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`
-      );
-      const geo = await geoRes.json();
-      return geo.display_name || "";
-    } catch {
-      return "";
-    }
+    const rev = await reverseGeoLookup(lat, lng);
+    return rev.address || "";
   }, []);
 
   const applySelectedCoords = useCallback(
@@ -98,58 +92,46 @@ export default function HireFlow() {
     [reverseGeocodeCoords]
   );
 
-  const detectEmployerLocation = (silent = true) => {
-    if (!navigator.geolocation) {
-      if (!silent) {
-        toast.error("GPS not supported in this browser. Please select on map or enter manually.");
-        setLocationMode("map");
-      }
-      return;
-    }
-
+  const detectEmployerLocation = async (silent = true) => {
     if (!silent) {
       setLocationMode("gps");
       setIsLocatingGps(true);
     }
 
-    const onSuccess = async (pos) => {
-      const lat = pos.coords.latitude;
-      const lng = pos.coords.longitude;
-      const resolvedAddr = await reverseGeocodeCoords(lat, lng);
-
-      setForm((f) => ({
-        ...f,
-        useCurrentLocation: true,
-        locationLat: f.locationLat && silent ? f.locationLat : lat.toFixed(6),
-        locationLng: f.locationLng && silent ? f.locationLng : lng.toFixed(6),
-        locationAddress:
-          f.locationAddress && silent
-            ? f.locationAddress
-            : resolvedAddr || `GPS Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-      }));
-      setIsLocatingGps(false);
-      if (!silent) toast.success("Current GPS location captured & pinned!");
-    };
-
-    const onHighAccuracyFail = () => {
-      // Fallback to coarse/network location if high-accuracy GPS times out indoors
-      navigator.geolocation.getCurrentPosition(
-        onSuccess,
-        () => {
-          setIsLocatingGps(false);
-          if (!silent) {
-            toast.error("GPS signal unavailable. Switched to Map & Manual entry — please pin or type your location.");
-            setLocationMode("map");
+    try {
+      const detected = await detectCurrentSiteLocation();
+      if (detected && Number.isFinite(detected.lat) && Number.isFinite(detected.lng)) {
+        setForm((f) => ({
+          ...f,
+          useCurrentLocation: true,
+          locationLat: f.locationLat && silent ? f.locationLat : detected.lat.toFixed(6),
+          locationLng: f.locationLng && silent ? f.locationLng : detected.lng.toFixed(6),
+          locationAddress:
+            f.locationAddress && silent
+              ? f.locationAddress
+              : detected.address || `Current Location (${detected.lat.toFixed(4)}, ${detected.lng.toFixed(4)})`,
+        }));
+        if (!silent) {
+          if (detected.source === "gps" || detected.source === "network") {
+            toast.success("Current GPS location captured & pinned on map!");
+          } else {
+            toast.info(
+              `Exact device GPS unavailable — pinned your ${detected.city || "current"} location. Drag the orange map pin to fine-tune.`
+            );
           }
-        },
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
-      );
-    };
-
-    navigator.geolocation.getCurrentPosition(onSuccess, onHighAccuracyFail, {
-      enableHighAccuracy: true,
-      timeout: 7000,
-    });
+        }
+      } else if (!silent) {
+        toast.error("Could not detect current location automatically. Please pick on map or enter manually.");
+        setLocationMode("map");
+      }
+    } catch {
+      if (!silent) {
+        toast.error("Could not detect current location. Please pick on map or enter manually.");
+        setLocationMode("map");
+      }
+    } finally {
+      if (!silent) setIsLocatingGps(false);
+    }
   };
 
   const handleFindAddressOnMap = async () => {

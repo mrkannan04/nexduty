@@ -12,6 +12,7 @@ import api from "../../api/axios.js";
 import { useSocket } from "../../hooks/useSocket.js";
 import InboundJobAlert from "../worker/InboundJobAlert.jsx";
 import { unlockAudio, playAcceptChime } from "../../utils/soundAlert.js";
+import { detectCurrentSiteLocation } from "../../utils/geolocation.js";
 import { toast } from "sonner";
 
 const NAV_ITEMS = [
@@ -47,51 +48,42 @@ export default function WorkerLayout() {
   }, [socket]);
 
   const syncWorkerLocation = useCallback(async (silent = true) => {
-    if (!navigator.geolocation) {
-      setLocStatus({ syncing: false, label: "GPS unavailable" });
-      return;
-    }
     setLocStatus((prev) => ({ ...prev, syncing: true }));
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        let city = "";
-        let state = "";
-        let address = "";
-        try {
-          const geoRes = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`
-          );
-          const geo = await geoRes.json();
-          const addr = geo.address || {};
-          city = addr.city || addr.town || addr.village || addr.suburb || "";
-          state = addr.state || "";
-          address = geo.display_name || "";
-        } catch {}
-
-        try {
-          await api.put("/worker/location", { lat, lng, city, state, address });
-          if (socketRef.current) {
-            socketRef.current.emit("worker:location-update", { lat, lng, city, state });
-          }
-          setLocStatus({
-            syncing: false,
-            label: city ? `${city} (Live GPS)` : `${lat.toFixed(3)}, ${lng.toFixed(3)}`,
-          });
-          try {
-            sessionStorage.setItem("nexduty_loc_synced", city || `${lat.toFixed(3)}, ${lng.toFixed(3)}`);
-          } catch {}
-          if (!silent) toast.success(`Live location updated${city ? ` (${city})` : ""}`);
-        } catch {
-          setLocStatus({ syncing: false, label: "GPS sync retry" });
-        }
-      },
-      () => {
+    try {
+      const detected = await detectCurrentSiteLocation();
+      if (!detected || !Number.isFinite(detected.lat) || !Number.isFinite(detected.lng)) {
         setLocStatus({ syncing: false, label: "Enable GPS" });
         if (!silent) toast.error("Please allow browser location access so employers nearby can find you.");
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+        return;
+      }
+
+      const { lat, lng, city = "", state = "", address = "" } = detected;
+      await api.put("/worker/location", { lat, lng, city, state, address });
+      if (socketRef.current) {
+        socketRef.current.emit("worker:location-update", { lat, lng, city, state });
+      }
+      setLocStatus({
+        syncing: false,
+        label: city ? `${city} (Live GPS)` : `${lat.toFixed(3)}, ${lng.toFixed(3)}`,
+      });
+      try {
+        sessionStorage.setItem("nexduty_loc_synced", city || `${lat.toFixed(3)}, ${lng.toFixed(3)}`);
+      } catch {}
+      if (!silent) toast.success(`Live location updated${city ? ` (${city})` : ""}`);
+    } catch {
+      setLocStatus({ syncing: false, label: "GPS sync retry" });
+    }
+  }, []);
+
+  // Keep worker online presence heartbeat active while tab is visible
+  useEffect(() => {
+    const sendHeartbeat = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      api.patch("/worker/heartbeat").catch(() => {});
+    };
+    sendHeartbeat();
+    const hbInterval = setInterval(sendHeartbeat, 45000);
+    return () => clearInterval(hbInterval);
   }, []);
 
   // Auto-detect worker location once per browser session

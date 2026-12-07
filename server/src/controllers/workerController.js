@@ -770,6 +770,8 @@ export const toggleAvailability = asyncHandler(async (req, res) => {
     const wp = memoryStore.workerProfiles.get(req.user.id);
     if (wp) {
       wp.isAvailable = !wp.isAvailable;
+      wp.lastSeenAt = Date.now();
+      memoryStore.saveToDisk();
       return res.status(200).json(new ApiResponse(200, { isAvailable: wp.isAvailable }, "Availability toggled"));
     }
     return res.status(200).json(new ApiResponse(200, { isAvailable: true }, "Availability toggled"));
@@ -780,8 +782,34 @@ export const toggleAvailability = asyncHandler(async (req, res) => {
 
   const updated = await prisma.workerProfile.update({
     where: { id: profile.id },
-    data: { isAvailable: !profile.isAvailable },
+    data: { isAvailable: !profile.isAvailable, updatedAt: new Date() },
   });
 
   res.status(200).json(new ApiResponse(200, { isAvailable: updated.isAvailable }, "Availability toggled"));
+});
+
+// ─────────────────────────────────────────
+// WORKER ONLINE HEARTBEAT (keeps active session visible in Search)
+// PATCH /api/v1/worker/heartbeat
+// ─────────────────────────────────────────
+export const heartbeat = asyncHandler(async (req, res) => {
+  if (!getIsPostgresConnected()) {
+    const wp = memoryStore.workerProfiles.get(req.user.id);
+    const u = memoryStore.users.get(req.user.id);
+    if (wp) wp.lastSeenAt = Date.now();
+    if (u) {
+      u.isLoggedIn = true;
+      u.lastSeenAt = Date.now();
+    }
+    return res.status(200).json(new ApiResponse(200, { online: true, isAvailable: wp?.isAvailable ?? true }, "Heartbeat recorded"));
+  }
+
+  const updated = await prisma.workerProfile
+    .updateMany({
+      where: { userId: req.user.id },
+      data: { updatedAt: new Date() },
+    })
+    .catch(() => null);
+
+  res.status(200).json(new ApiResponse(200, { online: true, touched: updated?.count || 0 }, "Heartbeat recorded"));
 });

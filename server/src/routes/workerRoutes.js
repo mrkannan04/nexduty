@@ -15,6 +15,7 @@ import {
   getPublicProfile,
   updateLocation,
   toggleAvailability,
+  heartbeat,
 } from "../controllers/workerController.js";
 import { verifyJWT, restrictTo } from "../middlewares/auth.js";
 import { upload } from "../middlewares/upload.js";
@@ -53,6 +54,7 @@ router.delete("/portfolio", removePortfolioItem); // body: { url }
 // Rates & availability
 router.put("/rates", updateRates);
 router.patch("/availability", toggleAvailability);
+router.patch("/heartbeat", heartbeat);
 
 // Emergency contact
 router.put("/emergency-contact", updateEmergencyContact);

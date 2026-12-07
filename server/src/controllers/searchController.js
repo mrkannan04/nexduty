@@ -68,12 +68,19 @@ export const searchWorkers = async (req, res, next) => {
     const limitNum = Math.max(1, Number(limit) || 20);
     const skip = (pageNum - 1) * limitNum;
 
-    // Build Prisma base filter (allow pending + verified workers; exclude banned/rejected)
+    const onlineCutoff = new Date(Date.now() - 5 * 60 * 1000); // Logged-in & active within last 5 min
+
+    // Strictly return only logged-in, currently online & available workers
     const where = {
       isAvailable: true,
+      updatedAt: { gte: onlineCutoff },
       verificationStatus: { not: "rejected" },
       avgRating: { gte: Number(minRating) || 0 },
-      user: { isBanned: false, isActive: true },
+      user: {
+        isBanned: false,
+        isActive: true,
+        refreshTokens: { isEmpty: false },
+      },
     };
 
     if (minRate || maxRate) {
@@ -245,4 +252,77 @@ export const getWorkerProfile = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+// @desc    Resolve approximate geo coordinates using Vercel Edge headers or IP lookup
+// @route   GET /api/v1/search/geo
+// @access  Private
+export const getCurrentGeo = async (req, res) => {
+  try {
+    const vLat = Number(req.headers["x-vercel-ip-latitude"]);
+    const vLng = Number(req.headers["x-vercel-ip-longitude"]);
+    const vCity = req.headers["x-vercel-ip-city"] ? decodeURIComponent(String(req.headers["x-vercel-ip-city"])) : "";
+    const vRegion = req.headers["x-vercel-ip-country-region"]
+      ? decodeURIComponent(String(req.headers["x-vercel-ip-country-region"]))
+      : "";
+    const vCountry = req.headers["x-vercel-ip-country"] ? String(req.headers["x-vercel-ip-country"]) : "";
+
+    if (Number.isFinite(vLat) && Number.isFinite(vLng) && (vLat !== 0 || vLng !== 0)) {
+      const addrParts = [vCity, vRegion, vCountry].filter(Boolean);
+      return res.status(200).json({
+        status: "success",
+        data: {
+          lat: vLat,
+          lng: vLng,
+          city: vCity,
+          state: vRegion,
+          country: vCountry,
+          address: addrParts.join(", ") || `${vLat.toFixed(4)}, ${vLng.toFixed(4)}`,
+          source: "vercel-edge",
+        },
+      });
+    }
+
+    const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    const isPrivateIp =
+      !fwd ||
+      fwd === "::1" ||
+      fwd.startsWith("127.") ||
+      fwd.startsWith("10.") ||
+      fwd.startsWith("192.168.");
+    const lookupUrl = isPrivateIp ? "https://ipwho.is/" : `https://ipwho.is/${encodeURIComponent(fwd)}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const resp = await fetch(lookupUrl, { signal: controller.signal }).finally(() => clearTimeout(timer));
+    const json = await resp.json().catch(() => null);
+
+    if (json?.success && Number.isFinite(Number(json.latitude)) && Number.isFinite(Number(json.longitude))) {
+      const addrParts = [json.city, json.region, json.country].filter(Boolean);
+      return res.status(200).json({
+        status: "success",
+        data: {
+          lat: Number(json.latitude),
+          lng: Number(json.longitude),
+          city: json.city || "",
+          state: json.region || "",
+          country: json.country || "",
+          address: addrParts.join(", "),
+          source: "ip",
+        },
+      });
+    }
+  } catch {}
+
+  res.status(200).json({
+    status: "success",
+    data: {
+      lat: null,
+      lng: null,
+      city: "",
+      state: "",
+      address: "",
+      source: "unavailable",
+    },
+  });
 };

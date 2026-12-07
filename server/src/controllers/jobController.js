@@ -368,6 +368,10 @@ export const createJob = async (req, res, next) => {
 export const getJobs = async (req, res, next) => {
   try {
     if (!getIsPostgresConnected()) {
+      if (req.user.role === "ready2work") {
+        const wp = memoryStore.workerProfiles.get(req.user.id);
+        if (wp) wp.lastSeenAt = Date.now();
+      }
       const jobs = memoryStore.getJobs(req.user.id, req.user.role).map(formatJob);
       return res.status(200).json({
         status: "success",
@@ -386,6 +390,11 @@ export const getJobs = async (req, res, next) => {
           secondarySkills: { include: { skill: { select: { name: true, category: true } } } },
         },
       });
+      if (workerProfile && Date.now() - new Date(workerProfile.updatedAt).getTime() > 30000) {
+        await prisma.workerProfile
+          .update({ where: { id: workerProfile.id }, data: { updatedAt: new Date() } })
+          .catch(() => null);
+      }
       where = workerProfile
         ? {
             OR: [

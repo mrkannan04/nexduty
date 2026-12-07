@@ -7,6 +7,7 @@ import api from "../../../api/axios.js";
 import MapView from "./MapView.jsx";
 import { toast } from "sonner";
 import { resolveProfileImageUrl } from "../../../utils/imageUrl.js";
+import { detectCurrentSiteLocation } from "../../../utils/geolocation.js";
 
 const SKILL_OPTIONS = [
   "All Skills", "Plumber", "Electrician", "Carpenter", "Mason", "Painter",
@@ -72,6 +73,10 @@ const WorkerCard = ({ worker, onHire, onViewProfile }) => {
                   Pending
                 </span>
               )}
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-green-50 text-green-700 text-[10px] font-bold shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                Online
+              </span>
             </div>
             <span className="text-sm font-black text-gray-900 shrink-0">
               ₹{worker.dailyRate || worker.hourlyRate || 0}{worker.dailyRate ? "/day" : "/hr"}
@@ -235,21 +240,13 @@ export default function SearchWorkers() {
         sortBy,
       });
 
-      if (navigator.geolocation) {
-        try {
-          const position = await new Promise((resolve, reject) =>
-            navigator.geolocation.getCurrentPosition(resolve, reject, {
-              enableHighAccuracy: true,
-              timeout: 8000,
-              maximumAge: 60000,
-            })
-          );
-          params.set("lat", position.coords.latitude);
-          params.set("lng", position.coords.longitude);
-        } catch (geoError) {
-          console.info("Location unavailable; using general worker search fallback.", geoError);
+      try {
+        const detected = await detectCurrentSiteLocation();
+        if (detected && Number.isFinite(detected.lat) && Number.isFinite(detected.lng)) {
+          params.set("lat", detected.lat);
+          params.set("lng", detected.lng);
         }
-      }
+      } catch {}
       if (skill !== "All Skills") params.set("skill", skill);
       if (maxRate) params.set("maxRate", maxRate);
       if (minExperience) params.set("minExperienceYears", minExperience);

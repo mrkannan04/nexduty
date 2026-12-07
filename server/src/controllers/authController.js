@@ -318,6 +318,32 @@ const verifyOtp = asyncHandler(async (req, res) => {
   const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user.id);
   const hasRole = Boolean(user.roles && user.roles.length > 0);
 
+  // Mark worker session online & available on Worker login
+  if (finalRole === "ready2work") {
+    if (getIsPostgresConnected()) {
+      await prisma.workerProfile
+        .updateMany({
+          where: { userId: user.id },
+          data: { isAvailable: true, updatedAt: new Date() },
+        })
+        .catch(() => null);
+    } else {
+      const wp = memoryStore.workerProfiles.get(user.id);
+      if (wp) {
+        wp.isAvailable = true;
+        wp.lastSeenAt = Date.now();
+      }
+    }
+  }
+  if (!getIsPostgresConnected()) {
+    const memU = memoryStore.users.get(user.id);
+    if (memU) {
+      memU.isLoggedIn = true;
+      memU.lastSeenAt = Date.now();
+      memoryStore.saveToDisk();
+    }
+  }
+
   return res
     .status(200)
     .cookie("accessToken", accessToken, cookieOptions)
@@ -587,6 +613,33 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
 // 7. Logout User
 // ─────────────────────────────────────────
 const logoutUser = asyncHandler(async (req, res) => {
+  const userId = req.user?.id;
+  const activeRole = req.user?.activeRole || req.user?.role;
+
+  if (userId) {
+    if (getIsPostgresConnected()) {
+      await prisma.user
+        .update({ where: { id: userId }, data: { refreshTokens: [] } })
+        .catch(() => null);
+      if (activeRole === "ready2work") {
+        await prisma.workerProfile
+          .updateMany({ where: { userId }, data: { isAvailable: false } })
+          .catch(() => null);
+      }
+    } else {
+      const memU = memoryStore.users.get(userId);
+      if (memU) {
+        memU.refreshTokens = [];
+        memU.isLoggedIn = false;
+      }
+      if (activeRole === "ready2work") {
+        const wp = memoryStore.workerProfiles.get(userId);
+        if (wp) wp.isAvailable = false;
+      }
+      memoryStore.saveToDisk();
+    }
+  }
+
   return res
     .status(200)
     .clearCookie("accessToken", cookieOptions)
@@ -598,6 +651,27 @@ const logoutUser = asyncHandler(async (req, res) => {
 // 8. Logout All Devices
 // ─────────────────────────────────────────
 const logoutAllDevices = asyncHandler(async (req, res) => {
+  const userId = req.user?.id;
+  if (userId) {
+    if (getIsPostgresConnected()) {
+      await prisma.user
+        .update({ where: { id: userId }, data: { refreshTokens: [] } })
+        .catch(() => null);
+      await prisma.workerProfile
+        .updateMany({ where: { userId }, data: { isAvailable: false } })
+        .catch(() => null);
+    } else {
+      const memU = memoryStore.users.get(userId);
+      if (memU) {
+        memU.refreshTokens = [];
+        memU.isLoggedIn = false;
+      }
+      const wp = memoryStore.workerProfiles.get(userId);
+      if (wp) wp.isAvailable = false;
+      memoryStore.saveToDisk();
+    }
+  }
+
   return res
     .status(200)
     .clearCookie("accessToken", cookieOptions)
