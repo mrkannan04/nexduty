@@ -250,6 +250,13 @@ export const createJob = async (req, res, next) => {
           },
         });
 
+        await prisma.employerProfile
+          .update({
+            where: { id: employerProfile.id },
+            data: { totalJobsPosted: { increment: 1 } },
+          })
+          .catch(() => null);
+
         if (wallet && baseBudget > 0 && wallet.balance >= baseBudget) {
           await prisma.wallet.update({
             where: { id: wallet.id },
@@ -1173,6 +1180,25 @@ export const acknowledgePayment = async (req, res, next) => {
         rawJob.payoutCredited = true;
       }
 
+      if (rawJob.employerUserId) {
+        const { wallet: empWallet, transactions: empTxs } = memoryStore.getWallet(
+          rawJob.employerUserId,
+          "give2work"
+        );
+        const hasJobDebit = (empTxs || []).some((t) => t.jobId === rawJob.id && t.type === "debit");
+        if (!hasJobDebit) {
+          empWallet.totalSpent = (empWallet.totalSpent || 0) + amount;
+          memoryStore.addTransaction(empWallet, {
+            userId: rawJob.employerUserId,
+            type: "debit",
+            amount,
+            description: `${method.toUpperCase()} payment settled for Job ${rawJob.jobId}`,
+            jobId: rawJob.id,
+            status: "success",
+          });
+        }
+      }
+
       memoryStore.saveToDisk();
 
       const msg = `Payment of ₹${amount} settled via ${method.toUpperCase()} and acknowledged by ${rawJob.paymentAcknowledgedBy}.`;
@@ -1318,6 +1344,42 @@ export const acknowledgePayment = async (req, res, next) => {
         where: { id: job.id },
         data: { payoutCredited: true },
       });
+    }
+
+    const employerUserId = job.employer?.userId;
+    if (employerUserId) {
+      const existingEmpDebit = await prisma.transaction.findFirst({
+        where: { userId: employerUserId, jobId: job.id, type: "debit" },
+      });
+      if (!existingEmpDebit) {
+        let empWallet = await prisma.wallet.findUnique({ where: { userId: employerUserId } });
+        if (!empWallet) {
+          empWallet = await prisma.wallet.create({
+            data: {
+              userId: employerUserId,
+              userType: "employer",
+              balance: 0,
+              totalSpent: amount,
+            },
+          });
+        } else {
+          empWallet = await prisma.wallet.update({
+            where: { id: empWallet.id },
+            data: { totalSpent: { increment: amount } },
+          });
+        }
+        await prisma.transaction.create({
+          data: {
+            walletId: empWallet.id,
+            userId: employerUserId,
+            type: "debit",
+            amount,
+            description: `${method.toUpperCase()} payment settled for Job ${job.jobId}`,
+            jobId: job.id,
+            status: "success",
+          },
+        });
+      }
     }
 
     const msg = `Payment of ₹${amount} settled via ${method.toUpperCase()} and acknowledged by ${acknowledgedBy}.`;

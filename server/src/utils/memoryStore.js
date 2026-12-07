@@ -293,11 +293,24 @@ class MemoryStore {
       };
     }
 
+    const flatAddr = updates.address && typeof updates.address === "object"
+      ? {
+          street: updates.address.street ?? ep.street ?? "",
+          city: updates.address.city ?? ep.city ?? "",
+          state: updates.address.state ?? ep.state ?? "",
+          pincode: updates.address.pincode ?? ep.pincode ?? "",
+        }
+      : {};
+
     Object.assign(ep, {
       ...updates,
+      ...flatAddr,
       fullName: updates.fullName || updates.contactPerson || ep.fullName || "",
-      companyName: updates.companyName || ep.companyName || "",
-      businessType: updates.businessType || updates.companyType || ep.businessType || "",
+      companyName: updates.companyName ?? ep.companyName ?? "",
+      businessType: updates.businessType || updates.companyType || updates.industry || ep.businessType || "",
+      totalJobsPosted: ep.totalJobsPosted || 0,
+      totalJobsCompleted: ep.totalJobsCompleted || 0,
+      totalSpent: ep.totalSpent || 0,
       verificationStatus: "verified",
       isProfileComplete: true,
     });
@@ -556,6 +569,12 @@ class MemoryStore {
       createdAt: new Date().toISOString(),
     };
     this.jobs.set(id, newJob);
+    if (jobData.employerUserId) {
+      const ep = this.employerProfiles.get(jobData.employerUserId);
+      if (ep) {
+        ep.totalJobsPosted = (ep.totalJobsPosted || 0) + 1;
+      }
+    }
     this.saveToDisk();
     return newJob;
   }

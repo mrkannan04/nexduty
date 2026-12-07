@@ -15,7 +15,7 @@ const saveCachedUser = (user) => {
     if (user) {
       sessionStorage.setItem("nexduty_user_cache", JSON.stringify(user));
     }
-  } catch {}
+  } catch { }
 };
 
 const clearSessionStorageAuth = () => {
@@ -30,7 +30,7 @@ const clearSessionStorageAuth = () => {
         sessionStorage.removeItem(k);
       }
     }
-  } catch {}
+  } catch { }
 };
 
 const authSlice = createSlice({

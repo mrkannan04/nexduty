@@ -65,17 +65,67 @@ export const getProfile = asyncHandler(async (req, res) => {
     memoryStore.employerProfiles.set(req.user.id, profile);
   }
 
-  if (profile && !profile.address && (profile.street || profile.city || profile.state || profile.pincode)) {
-    profile = {
-      ...profile,
-      address: {
-        street: profile.street || "",
-        city: profile.city || "",
-        state: profile.state || "",
-        pincode: profile.pincode || "",
-      },
+  let liveStats = null;
+  if (getIsPostgresConnected() && profile?.id) {
+    try {
+      const empJobs = await prisma.job.findMany({
+        where: { employerId: profile.id },
+        select: { status: true, paymentAcknowledged: true, paymentStatus: true, negotiatedPrice: true, budget: true },
+      });
+      const postedCount = empJobs.length;
+      const completedCount = empJobs.filter((j) => j.status === "completed").length;
+      const computedSpent = empJobs
+        .filter((j) => j.status === "completed" || j.paymentAcknowledged || j.paymentStatus === "paid")
+        .reduce((sum, j) => sum + (Number(j.negotiatedPrice ?? j.budget) || 0), 0);
+
+      liveStats = {
+        totalJobsPosted: Math.max(profile.totalJobsPosted || 0, postedCount),
+        totalJobsCompleted: Math.max(profile.totalJobsCompleted || 0, completedCount),
+        totalSpent: Math.max(profile.totalSpent || 0, computedSpent),
+      };
+
+      if (
+        liveStats.totalJobsPosted !== (profile.totalJobsPosted || 0) ||
+        liveStats.totalJobsCompleted !== (profile.totalJobsCompleted || 0) ||
+        liveStats.totalSpent !== (profile.totalSpent || 0)
+      ) {
+        await prisma.employerProfile
+          .update({ where: { id: profile.id }, data: liveStats })
+          .catch(() => null);
+      }
+    } catch {}
+  } else {
+    const empJobs = memoryStore.getJobs(req.user.id, "give2work");
+    const postedCount = empJobs.length;
+    const completedCount = empJobs.filter((j) => j.status === "completed").length;
+    const computedSpent = empJobs
+      .filter((j) => j.status === "completed" || j.paymentAcknowledged || j.paymentStatus === "paid")
+      .reduce((sum, j) => sum + (Number(j.negotiatedPrice ?? j.budget) || 0), 0);
+    liveStats = {
+      totalJobsPosted: Math.max(profile.totalJobsPosted || 0, postedCount),
+      totalJobsCompleted: Math.max(profile.totalJobsCompleted || 0, completedCount),
+      totalSpent: Math.max(profile.totalSpent || 0, computedSpent),
     };
   }
+
+  const fallbackUser = memoryStore.users.get(req.user.id) || req.user;
+  profile = {
+    ...profile,
+    id: profile.id || profile._id,
+    _id: profile.id || profile._id,
+    ...(liveStats || {}),
+    user: profile.user || { phone: fallbackUser?.phone || "", email: fallbackUser?.email || "" },
+    ...(!profile.address && (profile.street || profile.city || profile.state || profile.pincode)
+      ? {
+          address: {
+            street: profile.street || "",
+            city: profile.city || "",
+            state: profile.state || "",
+            pincode: profile.pincode || "",
+          },
+        }
+      : {}),
+  };
 
   res.status(200).json(new ApiResponse(200, { profile }, "Profile fetched successfully"));
 });
@@ -96,9 +146,18 @@ export const updateProfile = asyncHandler(async (req, res) => {
   }
 
   const resolvedFullName = fullName || contactPerson;
-  const resolvedBusinessType = businessType || companyType;
+  const resolvedBusinessType = businessType || companyType || industry;
 
   if (!getIsPostgresConnected()) {
+    const syncedUser =
+      memoryStore.updateUser(req.user.id, {
+        ...(resolvedFullName !== undefined && String(resolvedFullName).trim() && { fullName: String(resolvedFullName).trim() }),
+        isProfileComplete: true,
+        onboardingStepEmployer: 2,
+      }) ||
+      updatedUser ||
+      req.user;
+
     const profile = memoryStore.updateEmployerProfile(req.user.id, {
       ...(resolvedFullName !== undefined && { fullName: resolvedFullName }),
       ...(photoUrl !== undefined && { photoUrl }),
@@ -110,8 +169,11 @@ export const updateProfile = asyncHandler(async (req, res) => {
       ...(panNumber !== undefined && { panNumber }),
       ...(website !== undefined && { website }),
       ...(address !== undefined && { address }),
+      user: { phone: syncedUser.phone || "", email: syncedUser.email || "" },
     });
-    return res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
+    return res
+      .status(200)
+      .json(new ApiResponse(200, { profile, user: syncedUser }, "Profile updated successfully"));
   }
 
   // Flag for re-verification if business-critical fields change
@@ -154,12 +216,17 @@ export const updateProfile = asyncHandler(async (req, res) => {
     };
   }
 
-  await prisma.user.update({
+  const dbUpdatedUser = await prisma.user.update({
     where: { id: req.user.id },
-    data: { isProfileComplete: true, onboardingStepEmployer: 2 },
+    data: {
+      ...(resolvedFullName !== undefined && String(resolvedFullName).trim() && { fullName: String(resolvedFullName).trim() }),
+      isProfileComplete: true,
+      onboardingStepEmployer: 2,
+    },
   }).catch(() => null);
 
-  res.status(200).json(new ApiResponse(200, { profile, user: updatedUser }, "Profile updated successfully"));
+  const finalUser = updatedUser || dbUpdatedUser || req.user;
+  res.status(200).json(new ApiResponse(200, { profile, user: finalUser }, "Profile updated successfully"));
 });
 
 // ─────────────────────────────────────────

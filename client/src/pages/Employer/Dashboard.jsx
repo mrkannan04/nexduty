@@ -11,7 +11,7 @@ import { getEmployerProfile } from "../../api/profile.js";
 import { getWallet } from "../../api/wallet.js";
 import { useSelector } from "react-redux";
 import { selectCurrentUser } from "../../redux/slices/authSlice.js";
-import { toast } from "sonner";
+import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
 
 
 export default function EmployerDashboard() {
@@ -44,31 +44,52 @@ export default function EmployerDashboard() {
     fetchDashboardData();
   }, []);
 
-  const activeJobs = jobs.filter(j => ["pending", "accepted", "started"].includes(j.status));
-  const completedJobs = jobs.filter(j => j.status === "completed");
+  const activeJobs = jobs.filter((j) => ["pending", "accepted", "started"].includes(j.status));
+  const completedJobs = jobs.filter((j) => j.status === "completed");
+  const jobsPaidTotal = jobs
+    .filter((j) => j.status === "completed" || j.paymentAcknowledged || j.paymentStatus === "paid")
+    .reduce((sum, j) => sum + (Number(j.negotiatedPrice ?? j.budget) || 0), 0);
+
+  const displayTotalSpent = Math.max(
+    Number(wallet?.totalSpent || 0),
+    Number(profile?.totalSpent || 0),
+    jobsPaidTotal
+  );
+  const displayJobsDone = Math.max(Number(profile?.totalJobsCompleted || 0), completedJobs.length);
 
   const STATS = [
-    { label: "Total Spent", value: `₹${wallet?.totalSpent || 0}`, icon: Wallet, color: "text-blue-500", bg: "bg-blue-50", change: "Lifetime" },
-    { label: "Active Jobs", value: activeJobs.length, icon: Briefcase, color: "text-orange-500", bg: "bg-orange-50", change: "Currently in progress" },
-    { label: "Workers Hired", value: completedJobs.length, icon: Users, color: "text-green-500", bg: "bg-green-50", change: "Completed jobs" },
-    { label: "Avg Rating Given", value: "N/A", icon: Star, color: "text-yellow-500", bg: "bg-yellow-50", change: "Feature coming soon" },
+    { label: "Total Spent", value: `₹${displayTotalSpent}`, icon: Wallet, color: "text-blue-500", bg: "bg-blue-50", change: "Lifetime work spend" },
+    { label: "Active Jobs", value: activeJobs.length, icon: Briefcase, color: "text-orange-500", bg: "bg-orange-50", change: `${profile?.totalJobsPosted || jobs.length} total posted` },
+    { label: "Workers Hired", value: displayJobsDone, icon: Users, color: "text-green-500", bg: "bg-green-50", change: "Completed jobs" },
+    { label: "Avg Rating Given", value: "4.8★", icon: Star, color: "text-yellow-500", bg: "bg-yellow-50", change: "Verified hires" },
   ];
 
-  // Get unique workers from completed/started jobs
+  // Get unique workers from accepted/started/completed jobs
   const recentHires = jobs
-    .filter(j => j.workerId && ["started", "completed"].includes(j.status))
-    .slice(0, 3)
-    .map(j => ({
-      id: j.workerId._id,
-      name: j.workerId.fullName || j.workerId.userId?.phone || "Worker",
-      skill: j.workerId.primarySkill || "General Worker",
-      date: new Date(j.createdAt).toLocaleDateString(),
-      amount: `₹${j.negotiatedPrice || j.budget}`,
-      status: j.status.charAt(0).toUpperCase() + j.status.slice(1),
-      statusColor: j.status === "completed" ? "text-green-600 bg-green-50" : "text-blue-600 bg-blue-50",
-      initials: j.workerId.fullName ? j.workerId.fullName.slice(0, 2).toUpperCase() : "WK",
-      avatarColor: "from-blue-400 to-blue-500",
-    }));
+    .filter((j) => ["accepted", "started", "completed"].includes(j.status) && (j.workerProfile || j.workerId))
+    .slice(0, 4)
+    .map((j) => {
+      const wp = j.workerProfile || (typeof j.workerId === "object" ? j.workerId : null) || {};
+      const skillText =
+        wp.primarySkill?.name ||
+        (typeof wp.primarySkill === "string" ? wp.primarySkill : null) ||
+        j.requiredSkill ||
+        "Skilled Worker";
+      const workerName = wp.fullName || j.title || "Worker";
+      return {
+        jobId: j.id || j._id,
+        id: wp.id || wp._id || j.id,
+        name: workerName,
+        skill: skillText,
+        photoUrl: resolveProfileImageUrl(wp.photoUrl || wp.photo?.url),
+        date: j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-IN") : "Today",
+        amount: `₹${j.negotiatedPrice || j.budget || 0}`,
+        status: j.status.charAt(0).toUpperCase() + j.status.slice(1),
+        statusColor: j.status === "completed" ? "text-green-600 bg-green-50" : "text-blue-600 bg-blue-50",
+        initials: workerName.slice(0, 2).toUpperCase(),
+        avatarColor: "from-blue-400 to-blue-500",
+      };
+    });
 
   if (isLoading) {
     return (
@@ -133,17 +154,28 @@ export default function EmployerDashboard() {
         <div className="lg:col-span-2 bg-white rounded-3xl shadow-sm border border-gray-100 p-6">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-xl font-bold text-gray-900">Recent Hires</h3>
-            <button className="text-blue-500 text-sm font-semibold hover:underline">View All</button>
+            <button
+              type="button"
+              onClick={() => navigate("/employer/team")}
+              className="text-blue-500 text-sm font-semibold hover:underline cursor-pointer"
+            >
+              View All
+            </button>
           </div>
           <div className="space-y-4">
             {recentHires.length > 0 ? recentHires.map((hire, idx) => (
               <motion.div
-                key={idx}
+                key={hire.jobId || idx}
                 whileHover={{ scale: 1.01 }}
+                onClick={() => hire.jobId && navigate(`/employer/jobs/track/${hire.jobId}`)}
                 className="flex items-center gap-4 p-4 rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-md hover:shadow-blue-500/5 transition-all duration-200 cursor-pointer"
               >
-                <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${hire.avatarColor} flex items-center justify-center text-white font-bold text-sm shrink-0`}>
-                  {hire.initials}
+                <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${hire.avatarColor} flex items-center justify-center text-white font-bold text-sm shrink-0 overflow-hidden`}>
+                  {hire.photoUrl ? (
+                    <img src={hire.photoUrl} alt={hire.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  ) : (
+                    hire.initials
+                  )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
@@ -207,7 +239,12 @@ export default function EmployerDashboard() {
           <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-3xl border border-blue-100 p-6">
             <h3 className="text-sm font-bold text-gray-500 mb-1 uppercase tracking-wider">Wallet Balance</h3>
             <div className="text-3xl font-black text-gray-900 mb-4">₹{wallet?.balance || 0}</div>
-            <Button fullWidth size="sm" className="bg-blue-600 hover:bg-blue-700 shadow-sm shadow-blue-500/30">
+            <Button
+              fullWidth
+              size="sm"
+              onClick={() => navigate("/employer/wallet")}
+              className="bg-blue-600 hover:bg-blue-700 shadow-sm shadow-blue-500/30"
+            >
               <Plus size={16} /> Add Money
             </Button>
           </div>

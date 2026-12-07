@@ -1,21 +1,23 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useDispatch } from "react-redux";
-import { motion } from "framer-motion";
+import { useDispatch, useSelector } from "react-redux";
 import { Building2, ChevronRight } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import Input from "../../../components/common/Input.jsx";
 import Button from "../../../components/common/Button.jsx";
 import api from "../../../api/axios.js";
-import { updateUser } from "../../../redux/slices/authSlice.js";
+import { selectCurrentUser, updateUser } from "../../../redux/slices/authSlice.js";
 
 export default function EmployerOnboarding() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const user = useSelector(selectCurrentUser);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     companyName: "",
     contactPerson: "",
+    phone: user?.phone || "",
+    email: "",
     companyType: "",
     industry: "",
     address: { street: "", city: "", state: "", pincode: "" },
@@ -36,10 +38,30 @@ export default function EmployerOnboarding() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const phoneDigits = String(formData.phone || "").replace(/\D/g, "");
+    if (phoneDigits.length < 10) {
+      toast.error("Please enter a valid 10-digit mobile number");
+      return;
+    }
     setIsSubmitting(true);
     try {
-      await api.put("/employer/profile", formData);
-      dispatch(updateUser({ isProfileComplete: true, fullName: formData.contactPerson || formData.companyName }));
+      const res = await api.put("/employer/profile", formData);
+      const savedProfile = res.data?.data?.profile;
+      const savedUser = res.data?.data?.user;
+      if (savedProfile && (user?._id || user?.id)) {
+        try {
+          sessionStorage.setItem(`nexduty_ep_cache_${user._id || user.id}`, JSON.stringify(savedProfile));
+        } catch {}
+      }
+      dispatch(
+        updateUser(
+          savedUser || {
+            isProfileComplete: true,
+            phone: formData.phone,
+            fullName: formData.contactPerson || formData.companyName,
+          }
+        )
+      );
       toast.success("Registration complete! Ready to hire verified workers.");
       navigate("/employer/dashboard");
     } catch (error) {
@@ -84,6 +106,23 @@ export default function EmployerOnboarding() {
                   onChange={handleChange}
                   placeholder="e.g. John Doe"
                   required
+                />
+                <Input
+                  label="Mobile Number *"
+                  name="phone"
+                  type="tel"
+                  value={formData.phone}
+                  onChange={handleChange}
+                  placeholder="e.g. +91 9876543210"
+                  required
+                />
+                <Input
+                  label="Business Email (Optional)"
+                  name="email"
+                  type="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  placeholder="e.g. hr@company.com"
                 />
                 <div className="space-y-1">
                   <label className="block text-sm font-medium text-gray-700 ml-1">Company Type</label>

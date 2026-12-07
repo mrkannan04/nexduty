@@ -17,6 +17,12 @@ export const getWallet = async (req, res, next) => {
   try {
     if (!getIsPostgresConnected()) {
       const data = memoryStore.getWallet(req.user.id, req.user.role);
+      if (req.user.role === "give2work") {
+        const ep = memoryStore.employerProfiles.get(req.user.id);
+        if (ep && (ep.totalSpent || 0) > (data.wallet.totalSpent || 0)) {
+          data.wallet.totalSpent = ep.totalSpent;
+        }
+      }
       return res.status(200).json({
         status: "success",
         data,
@@ -34,6 +40,18 @@ export const getWallet = async (req, res, next) => {
           balance: 0,
         },
       });
+    }
+
+    if (req.user.role === "give2work") {
+      const ep = await prisma.employerProfile.findUnique({
+        where: { userId: req.user.id },
+        select: { totalSpent: true },
+      }).catch(() => null);
+      if (ep && (ep.totalSpent || 0) > (wallet.totalSpent || 0)) {
+        wallet = await prisma.wallet
+          .update({ where: { id: wallet.id }, data: { totalSpent: ep.totalSpent } })
+          .catch(() => ({ ...wallet, totalSpent: ep.totalSpent }));
+      }
     }
 
     const transactions = await prisma.transaction.findMany({

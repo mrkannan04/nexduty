@@ -1,11 +1,14 @@
 import { useState, useEffect } from "react";
 import { Wallet as WalletIcon, Plus, ArrowDownLeft, ArrowUpRight, Check, AlertCircle } from "lucide-react";
+import { useSelector } from "react-redux";
+import { selectActiveRole } from "../../redux/slices/authSlice.js";
 import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
 import Input from "../../components/common/Input.jsx";
 
 export default function WalletPage() {
+  const activeRole = useSelector(selectActiveRole);
   const [wallet, setWallet] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -50,6 +53,11 @@ export default function WalletPage() {
       const { order } = orderRes.data.data;
 
       // 2. Open Razorpay checkout
+      if (!window.Razorpay) {
+        toast.info("Razorpay gateway script not loaded in this mode. Please settle payments via Cash or UPI on the ticket.");
+        return;
+      }
+
       const options = {
         key: import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_fallback",
         amount: order.amount,
@@ -117,7 +125,9 @@ export default function WalletPage() {
     );
   }
 
-  const isWorker = wallet?.userType === "worker";
+  const isWorker = activeRole
+    ? activeRole === "ready2work"
+    : wallet?.userType === "worker" || wallet?.userType === "ready2work";
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -135,7 +145,10 @@ export default function WalletPage() {
             </div>
             <div>
               <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Available Balance</span>
-              <h2 className="text-3xl font-black text-gray-900 mt-1">₹{wallet?.balance.toFixed(2)}</h2>
+              <h2 className="text-3xl font-black text-gray-900 mt-1">₹{Number(wallet?.balance || 0).toFixed(2)}</h2>
+              <p className="text-xs text-gray-500 mt-2 font-semibold">
+                {isWorker ? `Total Earned: ₹${Number(wallet?.totalEarned || 0).toFixed(2)}` : `Total Spent on Work: ₹${Number(wallet?.totalSpent || 0).toFixed(2)}`}
+              </p>
             </div>
           </div>
 

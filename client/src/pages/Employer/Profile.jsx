@@ -237,14 +237,15 @@ export default function EmployerProfile() {
           </div>
 
           {/* Stats */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 mt-5 pt-5 border-t border-gray-50">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mt-5 pt-5 border-t border-gray-50">
             {[
+              { label: "Total Spent", value: `₹${profile?.totalSpent || 0}` },
               { label: "Jobs Posted", value: profile?.totalJobsPosted || 0 },
               { label: "Completed", value: profile?.totalJobsCompleted || 0 },
               { label: "Loyalty Tier", value: <span className={`font-black bg-gradient-to-r ${LOYALTY_COLORS[loyaltyTier]} bg-clip-text text-transparent capitalize`}>{loyaltyTier}</span> },
             ].map((s) => (
               <div key={s.label} className="text-center bg-gray-50/70 rounded-2xl py-2.5 px-1.5">
-                <div className="text-lg sm:text-2xl font-black text-gray-900">{s.value}</div>
+                <div className="text-lg sm:text-xl font-black text-gray-900">{s.value}</div>
                 <div className="text-[11px] sm:text-xs text-gray-500 mt-0.5 font-medium">{s.label}</div>
               </div>
             ))}
