@@ -68,12 +68,21 @@ export default function SettingsPage() {
   const [isUpdatingLocation, setIsUpdatingLocation] = useState(false);
   const [mobilePhone, setMobilePhone] = useState(user?.phone || "");
   const [isSavingPhone, setIsSavingPhone] = useState(false);
+  const getStoredDark = () => {
+    try {
+      const saved = localStorage.getItem("nexduty_dark_mode");
+      if (saved === "1" || saved === "true") return true;
+      if (saved === "0" || saved === "false") return false;
+    } catch {}
+    return user?.prefersDarkMode ?? false;
+  };
+
   const [prefs, setPrefs] = useState({
     newJob: user?.notificationPrefs?.newJob ?? true,
     payment: user?.notificationPrefs?.payment ?? true,
     messages: user?.notificationPrefs?.messages ?? true,
     promotions: user?.notificationPrefs?.promotions ?? false,
-    prefersDarkMode: user?.prefersDarkMode ?? false,
+    prefersDarkMode: getStoredDark(),
     preferredLanguage: user?.preferredLanguage ?? "en",
   });
 
@@ -82,19 +91,39 @@ export default function SettingsPage() {
 
   useEffect(() => {
     setMobilePhone(user?.phone || "");
+    const nextDark = typeof user?.prefersDarkMode === "boolean" ? user.prefersDarkMode : getStoredDark();
     setPrefs({
       newJob: user?.notificationPrefs?.newJob ?? true,
       payment: user?.notificationPrefs?.payment ?? true,
       messages: user?.notificationPrefs?.messages ?? true,
       promotions: user?.notificationPrefs?.promotions ?? false,
-      prefersDarkMode: user?.prefersDarkMode ?? false,
+      prefersDarkMode: nextDark,
       preferredLanguage: user?.preferredLanguage ?? "en",
     });
   }, [user]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", prefs.prefersDarkMode);
+    document.documentElement.classList.toggle("dark", Boolean(prefs.prefersDarkMode));
+    try {
+      localStorage.setItem("nexduty_dark_mode", prefs.prefersDarkMode ? "1" : "0");
+    } catch {}
   }, [prefs.prefersDarkMode]);
+
+  const handleToggleDarkMode = async (enabled) => {
+    const nextPrefs = { ...prefs, prefersDarkMode: enabled };
+    setPrefs(nextPrefs);
+    document.documentElement.classList.toggle("dark", enabled);
+    try {
+      localStorage.setItem("nexduty_dark_mode", enabled ? "1" : "0");
+    } catch {}
+    dispatch(updateUser({ prefersDarkMode: enabled }));
+    try {
+      const response = await authApi.updateNotificationPrefs(nextPrefs);
+      const updatedUser = response?.data?.data?.user;
+      if (updatedUser) dispatch(updateUser(updatedUser));
+      toast.success(enabled ? "Dark mode enabled" : "Light mode enabled");
+    } catch {}
+  };
 
   const handleSavePreferences = async () => {
     setIsSavingPrefs(true);
@@ -103,6 +132,8 @@ export default function SettingsPage() {
       const updatedUser = response?.data?.data?.user;
       if (updatedUser) {
         dispatch(updateUser(updatedUser));
+      } else {
+        dispatch(updateUser({ prefersDarkMode: prefs.prefersDarkMode, preferredLanguage: prefs.preferredLanguage }));
       }
       toast.success("Preferences updated");
     } catch (err) {
@@ -393,15 +424,26 @@ export default function SettingsPage() {
                 <p className="text-xs text-gray-500">Use the dark interface</p>
               </div>
             </div>
-            <label className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 text-sm text-gray-700">
-              <span>Dark mode</span>
-              <input
-                type="checkbox"
-                checked={prefs.prefersDarkMode}
-                onChange={(e) => setPrefs((prev) => ({ ...prev, prefersDarkMode: e.target.checked }))}
-                className="h-4 w-4 rounded border-gray-300 text-orange-500 focus:ring-orange-500"
-              />
-            </label>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(prefs.prefersDarkMode)}
+              onClick={() => handleToggleDarkMode(!prefs.prefersDarkMode)}
+              className="w-full flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2.5 text-sm text-gray-700 cursor-pointer touch-manipulation"
+            >
+              <span className="font-medium">Dark mode</span>
+              <span
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                  prefs.prefersDarkMode ? "bg-orange-500" : "bg-gray-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    prefs.prefersDarkMode ? "translate-x-6" : "translate-x-1"
+                  }`}
+                />
+              </span>
+            </button>
           </div>
 
           <div className="rounded-2xl border border-gray-100 p-4 space-y-3">

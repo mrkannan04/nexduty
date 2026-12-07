@@ -763,38 +763,46 @@ export default function WorkerProfile() {
               </div>
             ) : (
               <div className="space-y-3">
-                {reviews.map((review) => (
-                  <div key={review._id} className="p-4 bg-gray-50 rounded-2xl space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-orange-100 flex items-center justify-center text-orange-600 font-black text-sm">
-                          {review.reviewerId?.phone?.[0] || "E"}
+                {reviews.map((review, rIdx) => {
+                  const empName =
+                    review.reviewer?.employerProfile?.companyName ||
+                    review.reviewer?.employerProfile?.fullName ||
+                    review.reviewer?.fullName ||
+                    review.reviewerId?.fullName ||
+                    "Employer";
+                  return (
+                    <div key={review.id || review._id || rIdx} className="p-4 bg-gray-50 rounded-2xl space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-xl bg-orange-100 flex items-center justify-center text-orange-600 font-black text-sm">
+                            {empName[0]?.toUpperCase() || "E"}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-gray-700">{empName}</p>
+                            <StarRating rating={review.rating} />
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-700">Employer</p>
-                          <StarRating rating={review.rating} />
-                        </div>
+                        <span className="text-[10px] text-gray-400">
+                          {new Date(review.createdAt).toLocaleDateString("en-IN")}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-gray-400">
-                        {new Date(review.createdAt).toLocaleDateString("en-IN")}
-                      </span>
+
+                      {review.tags?.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {review.tags.map((tag) => (
+                            <span key={tag} className="text-[10px] px-2 py-0.5 bg-orange-100 text-orange-600 rounded-full font-bold">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {review.comment && (
+                        <p className="text-sm text-gray-600 leading-relaxed">&ldquo;{review.comment}&rdquo;</p>
+                      )}
                     </div>
-
-                    {review.tags?.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {review.tags.map((tag) => (
-                          <span key={tag} className="text-[10px] px-2 py-0.5 bg-orange-100 text-orange-600 rounded-full font-bold">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {review.comment && (
-                      <p className="text-sm text-gray-600 leading-relaxed">&ldquo;{review.comment}&rdquo;</p>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

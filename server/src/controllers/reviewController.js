@@ -3,8 +3,7 @@ import { memoryStore } from "../utils/memoryStore.js";
 import { ApiError as AppError } from "../utils/ApiError.js";
 import { io } from "../server.js";
 import { emitToUser } from "../socket/socketHandlers.js";
-
-const memReviews = [];
+import { createNotification } from "./notificationController.js";
 
 // @desc    Create a review for a completed job
 // @route   POST /api/v1/reviews
@@ -12,39 +11,79 @@ const memReviews = [];
 export const createReview = async (req, res, next) => {
   try {
     const { jobId, rating, comment, tags } = req.body;
+    const cleanTags = Array.isArray(tags) ? tags : [];
+    const numRating = Math.min(5, Math.max(1, Number(rating) || 5));
 
     if (!getIsPostgresConnected()) {
       const job = jobId ? memoryStore.getJobById(jobId) : null;
-      const workerId = job?.workerId || req.body.workerId;
-      const numRating = Math.min(5, Math.max(1, Number(rating) || 5));
+      if (!job && !req.body.workerId) {
+        return next(new AppError("Job or worker ID is required", 400));
+      }
+      if (job && job.employerUserId && job.employerUserId !== req.user.id) {
+        return next(new AppError("You are not authorized to review this job", 403));
+      }
+      if (jobId && memoryStore.reviews.some((r) => r.jobId === jobId)) {
+        return next(new AppError("You have already reviewed this job", 400));
+      }
+
+      const wp =
+        (job?.workerUserId && memoryStore.workerProfiles.get(job.workerUserId)) ||
+        (job?.workerId && memoryStore.workerProfiles.get(job.workerId)) ||
+        (req.body.workerId && memoryStore.workerProfiles.get(req.body.workerId));
+      const workerProfileId = wp?.id || job?.workerId || req.body.workerId;
+      const workerUserId = wp?.userId || job?.workerUserId || null;
+
+      const empProfile = memoryStore.employerProfiles.get(req.user.id);
+      const reviewerName = empProfile?.companyName || empProfile?.fullName || "Employer";
 
       const review = {
         id: `rev_${Date.now()}`,
-        jobId,
-        workerId,
+        _id: `rev_${Date.now()}`,
+        jobId: jobId || null,
+        workerId: workerProfileId,
+        workerUserId,
         reviewerId: req.user.id,
+        reviewer: {
+          id: req.user.id,
+          phone: req.user.phone || "",
+          employerProfile: {
+            fullName: empProfile?.fullName || "",
+            companyName: empProfile?.companyName || "",
+          },
+        },
         rating: numRating,
-        comment: comment || "Great work!",
-        tags: tags || [],
-        createdAt: new Date(),
+        comment: comment || "",
+        tags: cleanTags,
+        createdAt: new Date().toISOString(),
       };
-      memReviews.unshift(review);
+      memoryStore.reviews.unshift(review);
 
-      if (job) {
-        const wp =
-          memoryStore.workerProfiles.get(job.workerUserId) ||
-          memoryStore.workerProfiles.get(job.workerId);
-        if (wp) {
-          const workerReviews = memReviews.filter((r) => r.workerId === wp.id || r.workerId === wp.userId);
-          const avg = workerReviews.reduce((acc, r) => acc + r.rating, 0) / Math.max(1, workerReviews.length);
-          wp.avgRating = Number(avg.toFixed(1));
-          memoryStore.saveToDisk();
-          emitToUser(io, wp.userId, "review:received", {
-            jobId,
-            rating: numRating,
-            message: `You received a ${numRating}★ rating from an employer!`,
-          });
-        }
+      if (wp) {
+        const workerReviews = memoryStore.reviews.filter(
+          (r) => r.workerId === wp.id || (wp.userId && r.workerUserId === wp.userId)
+        );
+        const avg = workerReviews.reduce((acc, r) => acc + r.rating, 0) / Math.max(1, workerReviews.length);
+        wp.avgRating = Number(avg.toFixed(1));
+        wp.xpPoints = (wp.xpPoints || 0) + numRating * 5;
+      }
+      memoryStore.saveToDisk();
+
+      if (workerUserId) {
+        const msg = `${reviewerName} rated you ${numRating}★${comment ? `: "${String(comment).slice(0, 60)}"` : "!"}`;
+        await createNotification({
+          userId: workerUserId,
+          type: "review_received",
+          title: `New ${numRating}★ Employer Rating`,
+          message: msg,
+          link: "/worker/profile",
+        });
+        emitToUser(io, workerUserId, "review:received", {
+          jobId,
+          rating: numRating,
+          avgRating: wp?.avgRating || numRating,
+          review,
+          message: msg,
+        });
       }
 
       return res.status(201).json({ status: "success", data: { review } });
@@ -61,6 +100,9 @@ export const createReview = async (req, res, next) => {
     if (job.employer?.userId !== req.user.id) {
       return next(new AppError("You are not authorized to review this job", 403));
     }
+    if (!job.workerId) {
+      return next(new AppError("No worker assigned to this job", 400));
+    }
 
     const existingReview = await prisma.review.findFirst({ where: { jobId } });
     if (existingReview) {
@@ -72,9 +114,18 @@ export const createReview = async (req, res, next) => {
         jobId,
         reviewerId: req.user.id,
         workerId: job.workerId,
-        rating,
-        comment,
-        tags,
+        rating: numRating,
+        comment: comment || null,
+        tags: cleanTags,
+      },
+      include: {
+        reviewer: {
+          select: {
+            id: true,
+            phone: true,
+            employerProfile: { select: { fullName: true, companyName: true } },
+          },
+        },
       },
     });
 
@@ -83,17 +134,35 @@ export const createReview = async (req, res, next) => {
       _avg: { rating: true },
       _count: { rating: true },
     });
-    await prisma.workerProfile.update({
+    const newAvg = Number((result._avg.rating || numRating).toFixed(1));
+
+    const workerProfile = await prisma.workerProfile.update({
       where: { id: job.workerId },
-      data: { avgRating: result._avg.rating || 0 },
+      data: {
+        avgRating: newAvg,
+        xpPoints: { increment: numRating * 5 },
+      },
     });
 
-    const workerProfile = await prisma.workerProfile.findUnique({ where: { id: job.workerId } });
-    if (workerProfile) {
+    if (workerProfile?.userId) {
+      const reviewerName =
+        review.reviewer?.employerProfile?.companyName ||
+        review.reviewer?.employerProfile?.fullName ||
+        "Employer";
+      const msg = `${reviewerName} rated you ${numRating}★${comment ? `: "${String(comment).slice(0, 60)}"` : "!"}`;
+      await createNotification({
+        userId: workerProfile.userId,
+        type: "review_received",
+        title: `New ${numRating}★ Employer Rating`,
+        message: msg,
+        link: "/worker/profile",
+      });
       emitToUser(io, workerProfile.userId, "review:received", {
         jobId,
-        rating,
-        message: "You received a new rating from an employer!",
+        rating: numRating,
+        avgRating: newAvg,
+        review,
+        message: msg,
       });
     }
 
@@ -114,17 +183,39 @@ export const getWorkerReviews = async (req, res, next) => {
     const { workerId } = req.params;
 
     if (!getIsPostgresConnected()) {
+      const wp =
+        memoryStore.workerProfiles.get(workerId) ||
+        Array.from(memoryStore.workerProfiles.values()).find(
+          (w) => w.id === workerId || w.userId === workerId
+        );
+      const targetIds = new Set([workerId, wp?.id, wp?.userId].filter(Boolean));
+      const matched = memoryStore.reviews.filter(
+        (r) => targetIds.has(r.workerId) || targetIds.has(r.workerUserId)
+      );
       return res.status(200).json({
         status: "success",
-        results: memReviews.length,
-        data: { reviews: memReviews },
+        results: matched.length,
+        data: { reviews: matched },
       });
     }
 
+    // Resolve WorkerProfile ID cleanly even if caller passed userId
+    const wp = await prisma.workerProfile.findFirst({
+      where: { OR: [{ id: workerId }, { userId: workerId }] },
+      select: { id: true },
+    });
+    const targetWorkerProfileId = wp?.id || workerId;
+
     const reviews = await prisma.review.findMany({
-      where: { workerId },
+      where: { workerId: targetWorkerProfileId },
       include: {
-        reviewer: { select: { fullName: true, phone: true } },
+        reviewer: {
+          select: {
+            id: true,
+            phone: true,
+            employerProfile: { select: { fullName: true, companyName: true } },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -135,6 +226,7 @@ export const getWorkerReviews = async (req, res, next) => {
       data: { reviews },
     });
   } catch (error) {
+    console.warn("⚠️ getWorkerReviews error:", error.message);
     res.status(200).json({ status: "success", results: 0, data: { reviews: [] } });
   }
 };

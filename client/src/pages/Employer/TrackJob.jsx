@@ -53,6 +53,7 @@ export default function TrackJob() {
   const [etaMinutes, setEtaMinutes] = useState(0);
   const [distanceKm, setDistanceKm] = useState("0.0");
   const [rating, setRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const [hasLiveSignal, setHasLiveSignal] = useState(false);
 
@@ -360,13 +361,16 @@ export default function TrackJob() {
     try {
       await api.post("/reviews", {
         jobId: job.id || job._id,
-        workerId: job.workerId,
+        workerId: job.workerProfile?.id || job.workerProfile?._id || job.workerId,
         rating,
-        comment: `Rated ${rating} stars from live job tracking`,
+        comment: reviewComment.trim() || `Rated ${rating} stars`,
       });
       setRatingSubmitted(true);
       toast.success(`Rated ${rating} stars! Thank you for your feedback.`);
     } catch (err) {
+      if (String(err?.response?.data?.message || "").toLowerCase().includes("already reviewed")) {
+        setRatingSubmitted(true);
+      }
       toast.error(err?.response?.data?.message || "Failed to submit rating");
     }
   };
@@ -673,6 +677,13 @@ export default function TrackJob() {
                         </button>
                       ))}
                     </div>
+                    <input
+                      type="text"
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Write quick feedback (optional)..."
+                      className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-xs text-gray-800 outline-none focus:border-emerald-400"
+                    />
                     <Button size="sm" fullWidth onClick={handleSubmitRating} className="bg-emerald-600 hover:bg-emerald-700">
                       Submit Rating
                     </Button>

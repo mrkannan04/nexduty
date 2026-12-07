@@ -25,6 +25,7 @@ class MemoryStore {
     this.jobs = new Map();
     this.notifications = new Map();
     this.complaints = new Map();
+    this.reviews = [];
 
     this.loadFromDisk();
     this.ensureAdminRoot();
@@ -80,6 +81,7 @@ class MemoryStore {
         this.notifications.set(k, v)
       );
       (raw.complaints || []).forEach((c) => this.complaints.set(c.id, c));
+      this.reviews = Array.isArray(raw.reviews) ? raw.reviews : [];
     } catch (err) {
       console.warn("⚠️ Local store load warning:", err.message);
     }
@@ -116,6 +118,7 @@ class MemoryStore {
         jobs: Array.from(this.jobs.values()),
         notifications: Object.fromEntries(this.notifications.entries()),
         complaints: Array.from(this.complaints.values()),
+        reviews: this.reviews,
       };
       fs.writeFileSync(STORE_FILE, JSON.stringify(payload, null, 2), "utf8");
     } catch (err) {

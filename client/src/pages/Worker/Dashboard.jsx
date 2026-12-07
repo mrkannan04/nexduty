@@ -17,6 +17,7 @@ export default function WorkerDashboard() {
   const [profile, setProfile] = useState(null);
   const [wallet, setWallet] = useState(null);
   const [jobs, setJobs] = useState([]);
+  const [reviews, setReviews] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAvailable, setIsAvailable] = useState(true);
 
@@ -28,10 +29,17 @@ export default function WorkerDashboard() {
           getWallet(),
           getJobs()
         ]);
-        setProfile(profRes.data.data.profile);
-        setIsAvailable(profRes.data.data.profile?.isAvailable ?? true);
+        const prof = profRes.data.data.profile;
+        setProfile(prof);
+        setIsAvailable(prof?.isAvailable ?? true);
         setWallet(wallRes.data.data.wallet);
         setJobs(jobRes.data.data.jobs);
+
+        const profId = prof?._id || prof?.id;
+        if (profId) {
+          const revRes = await api.get(`/reviews/worker/${profId}`).catch(() => null);
+          setReviews(revRes?.data?.data?.reviews || []);
+        }
       } catch (error) {
         console.error("Dashboard fetch error", error);
       } finally {
@@ -40,6 +48,23 @@ export default function WorkerDashboard() {
     };
     fetchData();
   }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleReviewReceived = ({ rating, avgRating, review, message }) => {
+      if (message) toast.success(message, { icon: "⭐" });
+      if (avgRating !== undefined) {
+        setProfile((prev) => (prev ? { ...prev, avgRating } : prev));
+      } else if (rating) {
+        setProfile((prev) => (prev ? { ...prev, avgRating: Number(rating) } : prev));
+      }
+      if (review) {
+        setReviews((prev) => [review, ...prev.filter((r) => (r.id || r._id) !== (review.id || review._id))]);
+      }
+    };
+    socket.on("review:received", handleReviewReceived);
+    return () => socket.off("review:received", handleReviewReceived);
+  }, [socket]);
 
   const handleToggleAvailability = async () => {
     const newState = !isAvailable;
@@ -187,6 +212,43 @@ export default function WorkerDashboard() {
                 </div>
                 <p className="text-gray-500 font-medium">No active jobs right now</p>
                 <Button className="mt-4" size="sm">Find Work</Button>
+              </div>
+            )}
+          </div>
+
+          {/* Employer Ratings & Reviews */}
+          <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-gray-900">Employer Ratings &amp; Reviews</h3>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-600 text-xs font-black">
+                <Star size={13} className="fill-amber-400 text-amber-400" />
+                {(profile?.avgRating || 0).toFixed(1)} ({reviews.length})
+              </span>
+            </div>
+            {reviews.length === 0 ? (
+              <p className="text-sm text-gray-500 py-4 text-center">
+                No employer ratings yet. Complete jobs to earn ratings!
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {reviews.slice(0, 4).map((rev, idx) => {
+                  const empName =
+                    rev.reviewer?.employerProfile?.companyName ||
+                    rev.reviewer?.employerProfile?.fullName ||
+                    rev.reviewer?.fullName ||
+                    "Employer";
+                  return (
+                    <div key={rev.id || rev._id || idx} className="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-gray-900">{empName}</span>
+                        <span className="text-xs font-black text-amber-500 flex items-center gap-1">
+                          <Star size={12} className="fill-amber-400 text-amber-400" /> {rev.rating}/5
+                        </span>
+                      </div>
+                      {rev.comment && <p className="text-xs text-gray-600 leading-relaxed">&ldquo;{rev.comment}&rdquo;</p>}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

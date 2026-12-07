@@ -43,6 +43,12 @@ export default function AuthBootstrap({ children }) {
         const user = response?.data?.data?.user;
         if (user) {
           dispatch(setCredentials({ user }));
+          if (typeof user.prefersDarkMode === "boolean") {
+            try {
+              localStorage.setItem("nexduty_dark_mode", user.prefersDarkMode ? "1" : "0");
+              document.documentElement.classList.toggle("dark", user.prefersDarkMode);
+            } catch {}
+          }
         } else {
           dispatch(logoutUser());
         }

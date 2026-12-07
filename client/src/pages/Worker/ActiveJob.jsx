@@ -54,6 +54,7 @@ export default function ActiveJob() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isStreamingGps, setIsStreamingGps] = useState(false);
   const [liveDistanceKm, setLiveDistanceKm] = useState(null);
+  const [liveDistanceMeters, setLiveDistanceMeters] = useState(null);
   const [liveEtaMins, setLiveEtaMins] = useState(null);
 
   const mapRef = useRef(null);
@@ -61,6 +62,7 @@ export default function ActiveJob() {
   const workerMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
   const routeLineRef = useRef(null);
+  const workerCoordsRef = useRef(null);
   const gpsSimRef = useRef(null);
   const watchIdRef = useRef(null);
   const lastHttpSyncRef = useRef(0);
@@ -152,17 +154,21 @@ export default function ActiveJob() {
   };
 
   const updateMapMarkers = (wLat, wLng, jObj = jobRef.current) => {
-    if (!jObj || !mapInstanceRef.current || !workerMarkerRef.current || !routeLineRef.current) return;
-    const [destLat, destLng] = getDestCoords(jObj);
+    workerCoordsRef.current = { lat: wLat, lng: wLng };
+    const activeJob = jObj;
+    if (!activeJob) return;
+    const [destLat, destLng] = getDestCoords(activeJob);
+    const dist = calcDistanceKm(wLat, wLng, destLat, destLng);
+    setLiveDistanceKm(dist.toFixed(1));
+    setLiveDistanceMeters(Math.round(dist * 1000));
+    setLiveEtaMins(dist < 0.15 ? 0 : Math.max(1, Math.round(dist * 3.2)));
+
+    if (!mapInstanceRef.current || !workerMarkerRef.current || !routeLineRef.current) return;
     workerMarkerRef.current.setLatLng([wLat, wLng]);
     routeLineRef.current.setLatLngs([
       [wLat, wLng],
       [destLat, destLng],
     ]);
-
-    const dist = calcDistanceKm(wLat, wLng, destLat, destLng);
-    setLiveDistanceKm(dist.toFixed(1));
-    setLiveEtaMins(dist < 0.15 ? 0 : Math.max(1, Math.round(dist * 3.2)));
   };
 
   // Initialize live navigation map
@@ -194,6 +200,16 @@ export default function ActiveJob() {
       .bindPopup(`<b>Job Location</b><br/>${job.location?.address || "Work Site"}`)
       .openPopup();
 
+    // 100-meter start-work geofence indicator
+    L.circle([destLat, destLng], {
+      radius: 100,
+      color: "#16a34a",
+      fillColor: "#22c55e",
+      fillOpacity: 0.12,
+      weight: 1.5,
+      dashArray: "4, 4",
+    }).addTo(map);
+
     const workerIcon = L.divIcon({
       html: `<div style="background:#f97316;color:white;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid white;box-shadow:0 4px 14px rgba(249,115,22,0.55);font-size:16px;">👷</div>`,
       className: "",
@@ -213,8 +229,10 @@ export default function ActiveJob() {
       { color: "#f97316", weight: 4, dashArray: "6, 8" }
     ).addTo(map);
 
+    workerCoordsRef.current = { lat: startLat, lng: startLng };
     const dist = calcDistanceKm(startLat, startLng, destLat, destLng);
     setLiveDistanceKm(dist.toFixed(1));
+    setLiveDistanceMeters(Math.round(dist * 1000));
     setLiveEtaMins(dist < 0.15 ? 0 : Math.max(1, Math.round(dist * 3.2)));
 
     if (Math.abs(startLat - destLat) > 0.0005 || Math.abs(startLng - destLng) > 0.0005) {
@@ -384,9 +402,36 @@ export default function ActiveJob() {
   const handleStartJob = async () => {
     setIsSubmitting(true);
     try {
+      let currentCoords = workerCoordsRef.current;
+      if (navigator.geolocation) {
+        try {
+          const pos = await new Promise((resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 6000,
+              maximumAge: 10000,
+            })
+          );
+          currentCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          updateMapMarkers(currentCoords.lat, currentCoords.lng);
+        } catch {}
+      }
+
+      const [destLat, destLng] = getDestCoords(jobRef.current);
+      if (currentCoords && destLat && destLng) {
+        const distM = Math.round(calcDistanceKm(currentCoords.lat, currentCoords.lng, destLat, destLng) * 1000);
+        setLiveDistanceMeters(distM);
+        if (distM > 100) {
+          toast.error(`You are ${distM}m away. Move within 100m (50–100m range) of the work site to start work.`);
+          setIsSubmitting(false);
+          return;
+        }
+      }
+
       const response = await api.patch(`/jobs/${id}/start`, {
         checkInPhoto,
         ...(startOtp.trim() ? { startOtp: startOtp.trim() } : {}),
+        ...(currentCoords ? { workerLat: currentCoords.lat, workerLng: currentCoords.lng } : {}),
       });
       setJob(response.data.data.job);
       playAcceptChime();
@@ -547,10 +592,33 @@ export default function ActiveJob() {
 
         {job.status === "accepted" && (
           <div className="space-y-4 pt-4 border-t border-gray-100">
-            <h3 className="font-bold text-gray-900 text-sm">Step 1: Arrive & Check-in</h3>
+            <h3 className="font-bold text-gray-900 text-sm">Step 1: Arrive & Check-in (Within 100m of Work Site)</h3>
             <p className="text-xs text-gray-500">
-              Ask the employer for the 4-digit Start PIN (shown on their Track Live screen) and capture check-in photo.
+              You must be within 50–100 meters of the employer&apos;s location to start work. Ask the employer for the 4-digit Start PIN and capture check-in photo.
             </p>
+
+            {liveDistanceMeters !== null && (
+              <div
+                className={`p-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+                  liveDistanceMeters <= 100
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                    : "bg-amber-50 border-amber-200 text-amber-800"
+                }`}
+              >
+                <span>
+                  {liveDistanceMeters <= 100
+                    ? `✓ Within Start Zone (${liveDistanceMeters}m away ≤ 100m) — Ready to Start!`
+                    : `Distance to site: ${liveDistanceMeters}m (move within 100m to start work)`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => startGpsWatch(false)}
+                  className="px-2.5 py-1 rounded-xl bg-white border border-gray-200 text-[11px] font-bold text-gray-700 shrink-0"
+                >
+                  Refresh GPS
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

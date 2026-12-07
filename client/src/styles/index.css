@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -47,44 +48,122 @@ html.dark,
 }
 
 .dark body {
-  background: #020617;
-  color: #e2e8f0;
+  background: #090d16 !important;
+  color: #e2e8f0 !important;
 }
 
 .dark #root {
-  background: #020617;
+  background: #090d16 !important;
+  color: #e2e8f0;
+}
+
+.dark .bg-\[\#F7F8FA\],
+.dark .bg-\[\#FFFBF7\] {
+  background-color: #090d16 !important;
 }
 
 .dark .bg-white,
+.dark .bg-white\/95,
+.dark .bg-white\/90,
+.dark .bg-white\/85,
+.dark .bg-white\/80 {
+  background-color: #111827 !important;
+}
+
 .dark .bg-gray-50,
+.dark .bg-gray-50\/70,
+.dark .bg-gray-100,
 .dark .bg-slate-50,
+.dark .bg-slate-100,
 .dark .bg-blue-50,
+.dark .bg-blue-50\/70,
 .dark .bg-indigo-50,
 .dark .bg-orange-50,
+.dark .bg-orange-50\/60,
+.dark .bg-orange-50\/40,
 .dark .bg-green-50,
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/70,
 .dark .bg-red-50,
-.dark .bg-yellow-50 {
-  background-color: #111827 !important;
+.dark .bg-rose-50,
+.dark .bg-amber-50,
+.dark .bg-yellow-50,
+.dark .bg-purple-50 {
+  background-color: #1e293b !important;
+}
+
+.dark .bg-orange-100,
+.dark .bg-orange-100\/80,
+.dark .bg-blue-100,
+.dark .bg-blue-100\/80,
+.dark .bg-emerald-100,
+.dark .bg-green-100,
+.dark .bg-amber-100,
+.dark .bg-indigo-100,
+.dark .bg-red-100 {
+  background-color: #273449 !important;
+}
+
+.dark [class*="from-orange-50"],
+.dark [class*="from-blue-50"],
+.dark [class*="from-indigo-50"] {
+  background-image: linear-gradient(135deg, #172033 0%, #111827 100%) !important;
 }
 
 .dark .text-gray-900,
 .dark .text-gray-800,
-.dark .text-gray-700,
-.dark .text-gray-600,
-.dark .text-gray-500,
-.dark .text-gray-400,
-.dark .text-gray-300,
-.dark .text-gray-200,
-.dark .text-gray-100 {
+.dark .text-slate-900,
+.dark .text-slate-800 {
   color: #f8fafc !important;
 }
 
+.dark .text-gray-700,
+.dark .text-gray-600,
+.dark .text-slate-700,
+.dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+.dark .text-gray-500,
+.dark .text-gray-400,
+.dark .text-gray-300,
+.dark .text-slate-500,
+.dark .text-slate-400,
+.dark .text-slate-300 {
+  color: #94a3b8 !important;
+}
+
+.dark .hover\:bg-gray-50:hover,
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-orange-50:hover,
+.dark .hover\:bg-blue-50:hover {
+  background-color: #253247 !important;
+}
+
+.dark .border-gray-50,
 .dark .border-gray-100,
 .dark .border-gray-200,
 .dark .border-gray-300,
 .dark .border-gray-400,
-.dark .border-slate-200 {
-  border-color: #334155 !important;
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-slate-200\/70,
+.dark .border-slate-200\/80,
+.dark .border-orange-100,
+.dark .border-orange-200,
+.dark .border-blue-100,
+.dark .border-indigo-100,
+.dark .border-emerald-100,
+.dark .border-emerald-200,
+.dark .border-amber-200 {
+  border-color: #2a374c !important;
+}
+
+.dark .bg-black,
+.dark .bg-neutral-900,
+.dark .bg-slate-900,
+.dark .bg-slate-800 {
+  background-color: #020617 !important;
 }
 
 .dark input,
@@ -93,6 +172,19 @@ html.dark,
   background-color: #0f172a !important;
   color: #f8fafc !important;
   border-color: #334155 !important;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b !important;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #0b1120;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
 }
 
 /* Scrollbar styling */

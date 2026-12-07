@@ -672,12 +672,58 @@ export const acceptJob = async (req, res, next) => {
   }
 };
 
-// @desc    Start the job (optionally verifying 4-digit startOtp)
+const MAX_START_DISTANCE_METERS = 100;
+
+const calcDistanceMeters = (lat1, lng1, lat2, lng2) => {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+// @desc    Start the job (requires 50-100m GPS proximity to work site + optional 4-digit startOtp)
 // @route   PATCH /api/v1/jobs/:id/start
 // @access  Private (ready2work only)
 export const startJob = async (req, res, next) => {
   try {
-    const { checkInPhoto, startOtp } = req.body || {};
+    const { checkInPhoto, startOtp, workerLat, workerLng } = req.body || {};
+
+    const parseCoord = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n !== 0 ? n : null;
+    };
+
+    const verifyProximity = (jobObj, wpObj) => {
+      const jobLat = parseCoord(jobObj?.locationLat ?? jobObj?.location?.coordinates?.[1] ?? jobObj?.location?.lat);
+      const jobLng = parseCoord(jobObj?.locationLng ?? jobObj?.location?.coordinates?.[0] ?? jobObj?.location?.lng);
+      if (jobLat === null || jobLng === null) return { ok: true, distanceMeters: null };
+
+      const wLat = parseCoord(workerLat) ?? parseCoord(wpObj?.locationLat ?? wpObj?.location?.coordinates?.[1]);
+      const wLng = parseCoord(workerLng) ?? parseCoord(wpObj?.locationLng ?? wpObj?.location?.coordinates?.[0]);
+      if (wLat === null || wLng === null) {
+        return {
+          ok: false,
+          message:
+            "Please enable GPS location on your device before starting work — you must be within 100 meters of the employer's work site.",
+        };
+      }
+
+      const distMeters = Math.round(calcDistanceMeters(wLat, wLng, jobLat, jobLng));
+      if (distMeters > MAX_START_DISTANCE_METERS) {
+        return {
+          ok: false,
+          distanceMeters: distMeters,
+          message: `You are ${distMeters}m away from the work location. Move within 100 meters (50–100m range) of the employer's site to start work.`,
+        };
+      }
+      return { ok: true, distanceMeters: distMeters, wLat, wLng };
+    };
 
     if (!getIsPostgresConnected()) {
       const job = memoryStore.getJobById(req.params.id);
@@ -688,21 +734,45 @@ export const startJob = async (req, res, next) => {
       if (startOtp && job.startOtp && String(startOtp).trim() !== String(job.startOtp)) {
         return next(new AppError("Invalid 4-digit Start PIN from employer", 400));
       }
+      const wp = memoryStore.workerProfiles.get(req.user.id);
+      const proximity = verifyProximity(job, wp);
+      if (!proximity.ok) {
+        return next(new AppError(proximity.message, 400));
+      }
+      if (proximity.wLat && proximity.wLng && wp) {
+        memoryStore.updateWorkerProfile(req.user.id, {
+          locationLat: proximity.wLat,
+          locationLng: proximity.wLng,
+        });
+      }
       job.status = "started";
       job.checkInTime = new Date();
       if (checkInPhoto) job.checkInPhoto = checkInPhoto;
       memoryStore.saveToDisk();
-      await notifyEmployerJobStatus(job, "started", "Worker arrived & checked in! Work has started.");
+      await notifyEmployerJobStatus(job, "started", "Worker arrived within work zone & checked in! Work has started.");
       return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
     }
 
     const workerProfile = await prisma.workerProfile.findUnique({ where: { userId: req.user.id } });
-    const job = await prisma.job.findFirst({ where: { id: req.params.id, workerId: workerProfile.id } });
+    const job = await prisma.job.findFirst({ where: { id: req.params.id, workerId: workerProfile?.id } });
 
     if (!job) return next(new AppError("Job not found", 404));
 
     if (startOtp && job.startOtp && String(startOtp).trim() !== String(job.startOtp)) {
       return next(new AppError("Invalid 4-digit Start PIN from employer", 400));
+    }
+
+    const proximity = verifyProximity(job, workerProfile);
+    if (!proximity.ok) {
+      return next(new AppError(proximity.message, 400));
+    }
+    if (proximity.wLat && proximity.wLng && workerProfile) {
+      await prisma.workerProfile
+        .update({
+          where: { id: workerProfile.id },
+          data: { locationLat: proximity.wLat, locationLng: proximity.wLng },
+        })
+        .catch(() => null);
     }
 
     const updatedJob = await prisma.job.update({
@@ -718,19 +788,13 @@ export const startJob = async (req, res, next) => {
       },
     });
 
-    await notifyEmployerJobStatus(updatedJob, "started", "Worker arrived & checked in! Work has started.");
+    await notifyEmployerJobStatus(updatedJob, "started", "Worker arrived within work zone & checked in! Work has started.");
 
     res.status(200).json({
       status: "success",
       data: { job: formatJob(updatedJob) },
     });
   } catch (error) {
-    const job = memoryStore.getJobById(req.params.id);
-    if (job) {
-      job.status = "started";
-      await notifyEmployerJobStatus(job, "started", "Worker checked in! Work has started.");
-      return res.status(200).json({ status: "success", data: { job: formatJob(job) } });
-    }
     next(error);
   }
 };
