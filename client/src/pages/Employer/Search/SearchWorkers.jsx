@@ -6,7 +6,7 @@ import Button from "../../../components/common/Button.jsx";
 import api from "../../../api/axios.js";
 import MapView from "./MapView.jsx";
 import { toast } from "sonner";
-import { resolveProfileImageUrl } from "../../../utils/imageUrl.js";
+import ProfileAvatar from "../../../components/common/ProfileAvatar.jsx";
 import { detectCurrentSiteLocation } from "../../../utils/geolocation.js";
 
 const SKILL_OPTIONS = [
@@ -15,7 +15,6 @@ const SKILL_OPTIONS = [
 ];
 
 const WorkerCard = ({ worker, onHire, onViewProfile }) => {
-  const avatarUrl = resolveProfileImageUrl(worker.photoUrl || worker.photo?.url);
   const secondaryList = (worker.secondarySkills || worker.secondarySkill || [])
     .map((s) => s?.skill?.name || s?.name || (typeof s === "string" ? s : null))
     .filter(Boolean);
@@ -37,18 +36,13 @@ const WorkerCard = ({ worker, onHire, onViewProfile }) => {
       <div className="flex items-start gap-4">
         {/* Avatar */}
         <div className="relative shrink-0">
-          {avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt={worker.fullName || "Worker"}
-              referrerPolicy="no-referrer"
-              className="w-14 h-14 rounded-2xl object-cover border border-gray-200"
-            />
-          ) : (
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-bold text-lg">
-              {worker.fullName?.slice(0, 2)?.toUpperCase() || "WK"}
-            </div>
-          )}
+          <ProfileAvatar
+            src={worker.photoUrl || worker.photo?.url}
+            alt={worker.fullName || "Worker"}
+            fallbackText={worker.fullName?.slice(0, 2)?.toUpperCase() || "WK"}
+            className="w-14 h-14 rounded-2xl object-cover border border-gray-200"
+            fallbackClassName="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-bold text-lg"
+          />
           {worker.verificationStatus === "verified" && (
             <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 rounded-full border-2 border-white flex items-center justify-center">
               <Shield size={10} className="text-white fill-white" />
@@ -241,7 +235,11 @@ export default function SearchWorkers() {
       });
 
       try {
-        const detected = await detectCurrentSiteLocation();
+        const detected = await detectCurrentSiteLocation({
+          allowIpFallback: true,
+          maximumAge: 0,
+          highAccuracyTimeout: 10000,
+        });
         if (detected && Number.isFinite(detected.lat) && Number.isFinite(detected.lng)) {
           params.set("lat", detected.lat);
           params.set("lng", detected.lng);

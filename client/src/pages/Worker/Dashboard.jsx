@@ -1,6 +1,8 @@
 import { motion } from "framer-motion";
-import { Wallet, Briefcase, Star, Clock, ChevronRight, Award, Zap, BadgeCheck } from "lucide-react";
+import { useNavigate } from "react-router";
+import { Wallet, Briefcase, Star, Clock, Award, Zap, BadgeCheck } from "lucide-react";
 import Button from "../../components/common/Button.jsx";
+import NoWorkCartoonAnimation from "../../components/worker/NoWorkCartoonAnimation.jsx";
 import { useState, useEffect } from "react";
 import api from "../../api/axios.js";
 import { getWorkerProfile } from "../../api/profile.js";
@@ -12,6 +14,7 @@ import { selectCurrentUser } from "../../redux/slices/authSlice.js";
 import { toast } from "sonner";
 
 export default function WorkerDashboard() {
+  const navigate = useNavigate();
   const user = useSelector(selectCurrentUser);
   const socket = useSocket();
   const [profile, setProfile] = useState(null);
@@ -206,12 +209,21 @@ export default function WorkerDashboard() {
                 ))}
               </div>
             ) : (
-              <div className="text-center py-10">
-                <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <Briefcase size={24} className="text-gray-400" />
-                </div>
-                <p className="text-gray-500 font-medium">No active jobs right now</p>
-                <Button className="mt-4" size="sm">Find Work</Button>
+              <div className="text-center py-6">
+                <NoWorkCartoonAnimation />
+                <p className="text-gray-700 dark:text-slate-200 font-bold text-sm">
+                  No work nearby right now
+                </p>
+                <p className="text-gray-500 dark:text-slate-400 text-xs mt-1 max-w-xs mx-auto">
+                  Keep your status Online while exploring — or tap Find Work to check available gigs.
+                </p>
+                <Button
+                  className="mt-4"
+                  size="sm"
+                  onClick={() => navigate("/worker/jobs")}
+                >
+                  Find Work
+                </Button>
               </div>
             )}
           </div>

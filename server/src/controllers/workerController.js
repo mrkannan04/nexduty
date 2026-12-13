@@ -254,9 +254,14 @@ export const updateProfile = asyncHandler(async (req, res) => {
     });
 
     const formattedProfile = formatWorkerProfile(profile, syncedUser);
+    const enrichedUser = {
+      ...syncedUser,
+      _id: syncedUser.id || req.user.id,
+      ...(profile?.photoUrl !== undefined ? { photoUrl: profile.photoUrl } : {}),
+    };
     return res
       .status(200)
-      .json(new ApiResponse(200, { profile: formattedProfile, user: syncedUser }, "Profile updated successfully"));
+      .json(new ApiResponse(200, { profile: formattedProfile, user: enrichedUser }, "Profile updated successfully"));
   }
 
   const updateData = {
@@ -355,7 +360,12 @@ export const updateProfile = asyncHandler(async (req, res) => {
     });
   }
 
-  const finalUser = updatedUser || dbUpdatedUser || req.user;
+  const baseUser = updatedUser || dbUpdatedUser || req.user;
+  const finalUser = {
+    ...baseUser,
+    _id: baseUser.id || req.user.id,
+    ...(profile?.photoUrl !== undefined ? { photoUrl: profile.photoUrl } : {}),
+  };
   const formattedProfile = formatWorkerProfile(profile, finalUser);
   res.status(200).json(new ApiResponse(200, { profile: formattedProfile, user: finalUser }, "Profile updated successfully"));
 });

@@ -711,6 +711,8 @@ const getMe = asyncHandler(async (req, res) => {
           prefersDarkMode: true,
           preferredLanguage: true,
           createdAt: true,
+          workerProfile: { select: { photoUrl: true } },
+          employerProfile: { select: { photoUrl: true } },
         },
       });
     } catch (err) {
@@ -726,11 +728,25 @@ const getMe = asyncHandler(async (req, res) => {
     user = req.user;
   }
 
+  const activePhotoUrl =
+    user.activeRole === "give2work"
+      ? user.employerProfile?.photoUrl || user.workerProfile?.photoUrl || user.photoUrl || ""
+      : user.workerProfile?.photoUrl || user.employerProfile?.photoUrl || user.photoUrl || "";
+
+  const memWp = !user.workerProfile ? memoryStore.workerProfiles.get(user.id) : null;
+  const memEp = !user.employerProfile ? memoryStore.employerProfiles.get(user.id) : null;
+  const resolvedPhotoUrl =
+    activePhotoUrl ||
+    (user.activeRole === "give2work" ? memEp?.photoUrl || memWp?.photoUrl : memWp?.photoUrl || memEp?.photoUrl) ||
+    "";
+
+  const { workerProfile: _wp, employerProfile: _ep, ...safeUser } = user;
+
   return res.status(200).json(
     new ApiResponse(
       200,
       {
-        user: { ...user, _id: user.id },
+        user: { ...safeUser, _id: user.id, ...(resolvedPhotoUrl ? { photoUrl: resolvedPhotoUrl } : {}) },
       },
       "User fetched successfully"
     )

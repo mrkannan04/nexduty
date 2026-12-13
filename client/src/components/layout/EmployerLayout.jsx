@@ -11,6 +11,7 @@ import { getNotifications } from "../../api/notification.js";
 import { useSocket } from "../../hooks/useSocket.js";
 import { playAcceptChime, unlockAudio } from "../../utils/soundAlert.js";
 import { toast } from "sonner";
+import ProfileAvatar from "../common/ProfileAvatar.jsx";
 
 const NAV_ITEMS = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/employer/dashboard" },
@@ -225,8 +226,14 @@ export default function EmployerLayout() {
 
             {/* Avatar */}
             <Link to="/employer/profile">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-600 flex items-center justify-center text-white font-bold text-sm border-2 border-blue-200">
-                {initials}
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-600 overflow-hidden flex items-center justify-center text-white font-bold text-sm border-2 border-blue-200">
+                <ProfileAvatar
+                  src={user?.photoUrl}
+                  alt={user?.fullName || "Employer"}
+                  fallbackText={initials}
+                  className="w-full h-full object-cover"
+                  fallbackClassName="w-full h-full flex items-center justify-center text-white font-bold text-sm"
+                />
               </div>
             </Link>
           </div>

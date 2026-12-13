@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import * as authApi from "../../api/auth.js";
+import { detectCurrentSiteLocation } from "../../utils/geolocation.js";
 import {
   logoutUser,
   setActiveRole,
@@ -232,31 +233,43 @@ export default function SettingsPage() {
   };
 
   const handleDetectLocation = async () => {
-    if (!navigator.geolocation) {
-      toast.error("Geolocation is not supported by your browser");
-      return;
-    }
-
     setIsUpdatingLocation(true);
     try {
-      const position = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 60000,
-        });
+      const detected = await detectCurrentSiteLocation({
+        allowIpFallback: false,
+        maximumAge: 0,
+        highAccuracyTimeout: 10000,
       });
 
-      const { latitude, longitude } = position.coords;
+      if (!detected || !Number.isFinite(detected.lat) || !Number.isFinite(detected.lng)) {
+        toast.error("Device GPS unavailable or denied. Open My Profile to pin your exact spot on the map.");
+        return;
+      }
+
       const res = await authApi.updateLocation({
-        lat: latitude,
-        lng: longitude,
-        address: "Current GPS location",
-        city: "",
-        state: "",
+        lat: detected.lat,
+        lng: detected.lng,
+        address: detected.address || "Current GPS location",
+        city: detected.city || "",
+        state: detected.state || "",
       });
 
-      toast.success(res?.data?.message || "Location updated successfully");
+      window.dispatchEvent(
+        new CustomEvent("nexduty:worker-location-updated", {
+          detail: {
+            lat: detected.lat,
+            lng: detected.lng,
+            city: detected.city || "",
+            state: detected.state || "",
+            address: detected.address || "",
+            source: detected.source || "gps",
+          },
+        })
+      );
+
+      toast.success(
+        `${res?.data?.message || "Location updated"}${detected.city ? ` (${detected.city})` : ""}`
+      );
     } catch (err) {
       toast.error(err?.response?.data?.message || "Unable to detect current location");
     } finally {

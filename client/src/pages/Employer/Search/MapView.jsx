@@ -67,19 +67,26 @@ export default function MapView({ workers, onMarkerClick }) {
     // Force a resize check once the map is mounted in a responsive layout
     setTimeout(() => map.invalidateSize(), 200);
 
-    // Try to get user location and zoom there
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      map.setView([coords.latitude, coords.longitude], 13);
+    // Try to get accurate user GPS and zoom there (no stale cache)
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          if (!mapInstanceRef.current) return;
+          map.setView([coords.latitude, coords.longitude], 13);
 
-      // User location marker
-      L.circleMarker([coords.latitude, coords.longitude], {
-        radius: 10,
-        fillColor: "#3b82f6",
-        color: "white",
-        weight: 3,
-        fillOpacity: 0.9,
-      }).addTo(map).bindPopup("📍 You are here");
-    });
+          // User location marker
+          L.circleMarker([coords.latitude, coords.longitude], {
+            radius: 10,
+            fillColor: "#3b82f6",
+            color: "white",
+            weight: 3,
+            fillOpacity: 0.9,
+          }).addTo(map).bindPopup("📍 You are here");
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
 
     return () => {
       map.remove();

@@ -1,9 +1,8 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
-  Star, Shield, Briefcase, MapPin, Award, ChevronRight,
-  Camera, Edit3, Save, X, Phone, User, Heart, Clock,
-  FileText, Plus, Trash2, Calendar
+  Star, Shield, Briefcase, MapPin, Award,
+  Camera, Edit3, Save, X, Phone, Clock, Navigation, Search, Loader2,
 } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
 import { selectCurrentUser, updateUser } from "../../redux/slices/authSlice.js";
@@ -11,8 +10,15 @@ import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
 import Input from "../../components/common/Input.jsx";
+import ProfileAvatar from "../../components/common/ProfileAvatar.jsx";
+import { AvatarPickerField, AvatarPickerModal } from "../../components/common/AvatarPicker.jsx";
+import LocationPickerMap from "../../components/common/LocationPickerMap.jsx";
 import { SKILL_CATEGORIES } from "../../utils/constants.js";
-import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
+import {
+  detectCurrentSiteLocation,
+  reverseGeocodeCoords,
+  geocodeAddressQuery,
+} from "../../utils/geolocation.js";
 
 function StarRating({ rating }) {
   return (
@@ -31,20 +37,24 @@ function StarRating({ rating }) {
 export default function WorkerProfile() {
   const dispatch = useDispatch();
   const user = useSelector(selectCurrentUser);
-  const photoInputRef = useRef(null);
 
   const [profile, setProfile] = useState(null);
   const [reviews, setReviews] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [isSavingAvatar, setIsSavingAvatar] = useState(false);
+  const [locMode, setLocMode] = useState("gps"); // "gps" | "map" | "manual"
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [isSearchingAddr, setIsSearchingAddr] = useState(false);
 
   // Edit forms states
   const [formData, setFormData] = useState({
     fullName: "",
     phone: "",
     age: "",
+    photoUrl: "",
     gender: "",
     dob: "",
     bio: "",
@@ -59,41 +69,57 @@ export default function WorkerProfile() {
     isImmediateJoining: false,
     emergencyContact: { name: "", phone: "", relation: "" },
     customCategory: [], // Handle secondary skills
+    locationLat: "",
+    locationLng: "",
+    locationCity: "",
+    locationState: "",
+    locationAddress: "",
   });
 
   const [tempLang, setTempLang] = useState("");
   const [tempEdu, setTempEdu] = useState("");
   const [tempSkill, setTempSkill] = useState("");
 
-  const buildFormFromProfile = (prof) => ({
-    fullName: prof.fullName || "",
-    phone: prof.user?.phone || user?.phone || "",
-    age: prof.age || "",
-    photoUrl: prof.photoUrl || prof.photo?.url || "",
-    gender: prof.gender || "",
-    dob: prof.dob ? String(prof.dob).split("T")[0] : "",
-    bio: prof.bio || "",
-    hourlyRate: prof.hourlyRate || 0,
-    dailyRate: prof.dailyRate || 0,
-    monthlySalary: prof.monthlySalary || 0,
-    primarySkill: prof.primarySkill?.name || prof.primarySkill || "",
-    languages: prof.languages || [],
-    education: prof.education || [],
-    workType: prof.workTypes || prof.workType || [],
-    availability: prof.availability || [],
-    isImmediateJoining: prof.isImmediateJoining || false,
-    emergencyContact: prof.emergencyContact || {
-      name: prof.emergencyName || "",
-      phone: prof.emergencyPhone || "",
-      relation: prof.emergencyRelation || "",
-    },
-    customCategory: prof.customCategory
-      ? String(prof.customCategory)
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : [],
-  });
+  const buildFormFromProfile = (prof) => {
+    const coordsLat = prof.locationLat ?? prof.location?.coordinates?.[1] ?? "";
+    const coordsLng = prof.locationLng ?? prof.location?.coordinates?.[0] ?? "";
+    const validLat = coordsLat && Number(coordsLat) !== 0 ? String(coordsLat) : "";
+    const validLng = coordsLng && Number(coordsLng) !== 0 ? String(coordsLng) : "";
+    return {
+      fullName: prof.fullName || "",
+      phone: prof.user?.phone || user?.phone || "",
+      age: prof.age || "",
+      photoUrl: prof.photoUrl || prof.photo?.url || "",
+      gender: prof.gender || "",
+      dob: prof.dob ? String(prof.dob).split("T")[0] : "",
+      bio: prof.bio || "",
+      hourlyRate: prof.hourlyRate || 0,
+      dailyRate: prof.dailyRate || 0,
+      monthlySalary: prof.monthlySalary || 0,
+      primarySkill: prof.primarySkill?.name || prof.primarySkill || "",
+      languages: prof.languages || [],
+      education: prof.education || [],
+      workType: prof.workTypes || prof.workType || [],
+      availability: prof.availability || [],
+      isImmediateJoining: prof.isImmediateJoining || false,
+      emergencyContact: prof.emergencyContact || {
+        name: prof.emergencyName || "",
+        phone: prof.emergencyPhone || "",
+        relation: prof.emergencyRelation || "",
+      },
+      customCategory: prof.customCategory
+        ? String(prof.customCategory)
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [],
+      locationLat: validLat,
+      locationLng: validLng,
+      locationCity: prof.locationCity || prof.location?.city || prof.city || "",
+      locationState: prof.locationState || prof.location?.state || prof.state || "",
+      locationAddress: prof.locationAddress || prof.location?.address || prof.streetAddress || "",
+    };
+  };
 
   const getCacheKey = () => {
     const uid = user?._id || user?.id;
@@ -164,32 +190,103 @@ export default function WorkerProfile() {
     fetchProfileAndReviews();
   }, [user?._id, user?.id]);
 
-  const handlePhotoUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    const fd = new FormData();
-    fd.append("photo", file);
-    setIsUploadingPhoto(true);
-
+  const handleSaveAvatar = async (nextPhotoUrl) => {
+    setIsSavingAvatar(true);
     try {
-      const res = await api.post("/worker/photo", fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      const photoObj = res.data.data.photo;
-      setProfile((prev) => {
-        const next = { ...prev, photo: photoObj, photoUrl: photoObj?.url || prev?.photoUrl };
-        const cacheKey = getCacheKey();
-        if (cacheKey) {
-          try { sessionStorage.setItem(cacheKey, JSON.stringify(next)); } catch {}
-        }
-        return next;
-      });
-      toast.success("Profile photo updated!");
-    } catch {
-      toast.error("Failed to upload photo");
+      const res = await api.put("/worker/profile", { photoUrl: nextPhotoUrl });
+      const savedProfile = res.data?.data?.profile;
+      const nextProf = savedProfile || { ...profile, photoUrl: nextPhotoUrl, photo: { url: nextPhotoUrl } };
+      setProfile(nextProf);
+      setFormData((prev) => ({ ...prev, photoUrl: nextPhotoUrl }));
+      const cacheKey = getCacheKey();
+      if (cacheKey) {
+        try { sessionStorage.setItem(cacheKey, JSON.stringify(nextProf)); } catch {}
+      }
+      dispatch(updateUser(res.data?.data?.user || { photoUrl: nextPhotoUrl }));
+      setShowAvatarModal(false);
+      toast.success("Profile picture updated!");
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to update profile picture");
     } finally {
-      setIsUploadingPhoto(false);
+      setIsSavingAvatar(false);
+    }
+  };
+
+  const handleDetectAccurateGps = async () => {
+    setLocMode("gps");
+    setIsLocatingGps(true);
+    try {
+      const detected = await detectCurrentSiteLocation({
+        allowIpFallback: false,
+        maximumAge: 0,
+        highAccuracyTimeout: 10000,
+      });
+      if (!detected || !Number.isFinite(detected.lat) || !Number.isFinite(detected.lng)) {
+        toast.error("Device GPS unavailable or permission denied. Switch to 'Pick on Map' to set your exact pin.");
+        setLocMode("map");
+        return;
+      }
+      setFormData((prev) => ({
+        ...prev,
+        locationLat: detected.lat.toFixed(6),
+        locationLng: detected.lng.toFixed(6),
+        locationCity: detected.city || prev.locationCity,
+        locationState: detected.state || prev.locationState,
+        locationAddress: detected.address || prev.locationAddress,
+      }));
+      toast.success(
+        `GPS locked${detected.city ? ` in ${detected.city}` : ""}${
+          detected.accuracy ? ` (±${detected.accuracy}m)` : ""
+        }. Click Save Changes to update.`
+      );
+    } finally {
+      setIsLocatingGps(false);
+    }
+  };
+
+  const handleMapSelect = async (newLat, newLng) => {
+    setFormData((prev) => ({
+      ...prev,
+      locationLat: Number(newLat).toFixed(6),
+      locationLng: Number(newLng).toFixed(6),
+    }));
+    const rev = await reverseGeocodeCoords(newLat, newLng);
+    if (rev?.address || rev?.city) {
+      setFormData((prev) => ({
+        ...prev,
+        locationCity: rev.city || prev.locationCity,
+        locationState: rev.state || prev.locationState,
+        locationAddress: rev.address || prev.locationAddress,
+      }));
+    }
+  };
+
+  const handleFindWorkerAddress = async () => {
+    const query = String(formData.locationAddress || formData.locationCity || "").trim();
+    if (!query) {
+      toast.error("Enter a street, area, or city to search on map");
+      return;
+    }
+    setIsSearchingAddr(true);
+    try {
+      const hit = await geocodeAddressQuery(query);
+      if (hit && Number.isFinite(hit.lat) && Number.isFinite(hit.lng)) {
+        setFormData((prev) => ({
+          ...prev,
+          locationLat: hit.lat.toFixed(6),
+          locationLng: hit.lng.toFixed(6),
+          locationCity: hit.city || prev.locationCity,
+          locationState: hit.state || prev.locationState,
+          locationAddress: hit.address || prev.locationAddress,
+        }));
+        setLocMode("map");
+        toast.success(`Pinned ${hit.city || "location"} on map!`);
+      } else {
+        toast.warning("Address not found. Switch to 'Pick on Map' to tap your exact location.");
+        setLocMode("map");
+      }
+    } finally {
+      setIsSearchingAddr(false);
     }
   };
 
@@ -206,12 +303,57 @@ export default function WorkerProfile() {
         .filter(Boolean)
         .join(", ");
 
+      const parsedLat = Number(formData.locationLat);
+      const parsedLng = Number(formData.locationLng);
+      const hasValidCoords =
+        Number.isFinite(parsedLat) &&
+        Number.isFinite(parsedLng) &&
+        (parsedLat !== 0 || parsedLng !== 0);
+
       const payload = {
         ...formData,
         workTypes: formData.workType,
         customCategory: cleanedCustomSkills,
+        ...(hasValidCoords
+          ? {
+              location: {
+                type: "Point",
+                coordinates: [parsedLng, parsedLat],
+                lat: parsedLat,
+                lng: parsedLng,
+                address: formData.locationAddress,
+                city: formData.locationCity,
+                state: formData.locationState,
+              },
+            }
+          : {}),
       };
       const res = await api.put("/worker/profile", payload);
+
+      if (hasValidCoords) {
+        await api
+          .put("/worker/location", {
+            lat: parsedLat,
+            lng: parsedLng,
+            address: formData.locationAddress,
+            city: formData.locationCity,
+            state: formData.locationState,
+          })
+          .catch(() => null);
+        window.dispatchEvent(
+          new CustomEvent("nexduty:worker-location-updated", {
+            detail: {
+              lat: parsedLat,
+              lng: parsedLng,
+              city: formData.locationCity,
+              state: formData.locationState,
+              address: formData.locationAddress,
+              source: locMode === "gps" ? "gps" : "pinned",
+            },
+          })
+        );
+      }
+
       const savedProfile = res.data?.data?.profile;
       if (savedProfile) {
         setProfile(savedProfile);
@@ -288,35 +430,22 @@ export default function WorkerProfile() {
         <div className="relative z-10 flex items-center gap-3.5 sm:gap-5">
           <div className="relative shrink-0">
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center overflow-hidden border-2 border-white/30">
-              {resolveProfileImageUrl(profile.photoUrl || profile.photo?.url) ? (
-                <img
-                  src={resolveProfileImageUrl(profile.photoUrl || profile.photo?.url)}
-                  alt="Profile"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="text-2xl sm:text-3xl font-black text-white">{profile.fullName ? profile.fullName[0].toUpperCase() : user?.phone?.slice(-1) || "W"}</span>
-              )}
+              <ProfileAvatar
+                src={profile.photoUrl || profile.photo?.url}
+                alt={profile.fullName || "Worker"}
+                fallbackText={profile.fullName ? profile.fullName[0].toUpperCase() : user?.phone?.slice(-1) || "W"}
+                className="w-full h-full object-cover"
+                fallbackClassName="w-full h-full flex items-center justify-center text-2xl sm:text-3xl font-black text-white"
+              />
             </div>
             <button
-              onClick={() => photoInputRef.current?.click()}
-              disabled={isUploadingPhoto}
+              type="button"
+              onClick={() => setShowAvatarModal(true)}
+              title="Change photo via link or cartoon avatar"
               className="absolute -bottom-1 -right-1 w-7 h-7 bg-white rounded-xl flex items-center justify-center shadow-md cursor-pointer hover:bg-orange-50 transition-colors border border-gray-100"
             >
-              {isUploadingPhoto ? (
-                <div className="w-3 h-3 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <Camera size={14} className="text-orange-500" />
-              )}
+              <Camera size={14} className="text-orange-500" />
             </button>
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handlePhotoUpload}
-            />
           </div>
           <div className="flex-1 min-w-0">
             <h2 className="text-lg sm:text-xl font-black truncate">{profile.fullName || "Your Name"}</h2>
@@ -370,28 +499,12 @@ export default function WorkerProfile() {
         >
           <h3 className="text-lg font-black text-gray-900">Edit Details</h3>
 
-          <div className="p-3.5 bg-orange-50/60 border border-orange-100 rounded-2xl flex flex-col sm:flex-row items-center gap-3.5">
-            <div className="w-14 h-14 rounded-2xl bg-white border border-orange-200 flex items-center justify-center overflow-hidden shrink-0">
-              {resolveProfileImageUrl(formData.photoUrl) ? (
-                <img
-                  src={resolveProfileImageUrl(formData.photoUrl)}
-                  alt="Preview"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <User size={22} className="text-orange-400" />
-              )}
-            </div>
-            <div className="flex-1 w-full">
-              <Input
-                label="Profile Photo Link (Unsplash / Google Drive / Direct URL)"
-                placeholder="https://images.unsplash.com/... or Google Drive share link"
-                value={formData.photoUrl || ""}
-                onChange={(e) => setFormData({ ...formData, photoUrl: e.target.value })}
-              />
-            </div>
-          </div>
+          <AvatarPickerField
+            value={formData.photoUrl || ""}
+            onChange={(nextUrl) => setFormData({ ...formData, photoUrl: nextUrl })}
+            roleHint="worker"
+            accent="orange"
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
@@ -591,6 +704,121 @@ export default function WorkerProfile() {
             </div>
           </div>
 
+          {/* Work Location (3-Mode Pinning: GPS / Map / Manual) */}
+          <div className="pt-4 border-t border-gray-100 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-bold text-gray-900 flex items-center gap-1.5">
+                <MapPin size={16} className="text-orange-500" /> My Exact Work Location
+              </h4>
+              <div className="inline-flex p-1 rounded-xl bg-gray-100 dark:bg-slate-800 gap-1">
+                {[
+                  { id: "gps", label: "Current GPS" },
+                  { id: "map", label: "Pick on Map" },
+                  { id: "manual", label: "Manual" },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => (m.id === "gps" ? handleDetectAccurateGps() : setLocMode(m.id))}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                      locMode === m.id
+                        ? "bg-orange-500 text-white"
+                        : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {locMode === "gps" && (
+              <div className="p-3 rounded-2xl bg-orange-50/60 border border-orange-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="text-xs text-gray-700">
+                  <p className="font-bold text-gray-900">
+                    {formData.locationCity
+                      ? `${formData.locationCity}${formData.locationState ? `, ${formData.locationState}` : ""}`
+                      : "Capture accurate device GPS"}
+                  </p>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    {formData.locationLat && formData.locationLng
+                      ? `Coordinates: ${Number(formData.locationLat).toFixed(5)}, ${Number(formData.locationLng).toFixed(5)}`
+                      : "No coordinates saved yet"}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleDetectAccurateGps}
+                  disabled={isLocatingGps}
+                >
+                  {isLocatingGps ? <Loader2 size={14} className="animate-spin" /> : <Navigation size={14} />}
+                  {isLocatingGps ? "Locating..." : "Detect Exact GPS"}
+                </Button>
+              </div>
+            )}
+
+            {locMode === "map" && (
+              <div className="space-y-2">
+                <LocationPickerMap
+                  lat={formData.locationLat}
+                  lng={formData.locationLng}
+                  onSelect={handleMapSelect}
+                  height="220px"
+                />
+                <p className="text-[11px] text-gray-500">
+                  Tap anywhere or drag the orange pin to place yourself accurately on the map.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  value={formData.locationAddress}
+                  onChange={(e) => setFormData({ ...formData, locationAddress: e.target.value })}
+                  placeholder="Enter area, landmark, town or street..."
+                  className="flex-1 min-w-0 px-3.5 py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm outline-none focus:border-orange-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleFindWorkerAddress}
+                  disabled={isSearchingAddr}
+                  className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  {isSearchingAddr ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+                  Find on Map
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <Input
+                  label="City / Town"
+                  value={formData.locationCity}
+                  onChange={(e) => setFormData({ ...formData, locationCity: e.target.value })}
+                />
+                <Input
+                  label="State"
+                  value={formData.locationState}
+                  onChange={(e) => setFormData({ ...formData, locationState: e.target.value })}
+                />
+                <Input
+                  label="Latitude"
+                  type="number"
+                  step="any"
+                  value={formData.locationLat}
+                  onChange={(e) => setFormData({ ...formData, locationLat: e.target.value })}
+                />
+                <Input
+                  label="Longitude"
+                  type="number"
+                  step="any"
+                  value={formData.locationLng}
+                  onChange={(e) => setFormData({ ...formData, locationLng: e.target.value })}
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="pt-4 border-t border-gray-100 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)} className="w-full sm:w-auto">
               <X size={15} /> Cancel
@@ -690,15 +918,30 @@ export default function WorkerProfile() {
                 </div>
               )}
 
-              {(profile.location?.address || profile.locationAddress) && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-2.5">
+              {(profile.location?.address || profile.locationAddress || (profile.locationLat && profile.locationLng)) && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2.5">
                   <div className="flex items-center gap-2 text-gray-600">
                     <MapPin size={16} className="text-orange-400 shrink-0" />
                     <span className="text-sm font-semibold">Location</span>
                   </div>
-                  <span className="text-xs sm:text-sm font-bold text-gray-900 sm:text-right sm:max-w-[60%] break-words">
-                    {profile.location?.address || profile.locationAddress}
-                  </span>
+                  <div className="sm:text-right sm:max-w-[65%] space-y-1">
+                    <p className="text-xs sm:text-sm font-bold text-gray-900 break-words">
+                      {profile.location?.address ||
+                        profile.locationAddress ||
+                        [profile.locationCity || profile.city, profile.locationState || profile.state].filter(Boolean).join(", ") ||
+                        "GPS Location Saved"}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocMode("map");
+                        setIsEditing(true);
+                      }}
+                      className="text-[11px] font-bold text-orange-600 hover:underline cursor-pointer"
+                    >
+                      Fix / Pin exact location on map →
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -808,6 +1051,16 @@ export default function WorkerProfile() {
           </div>
         </>
       )}
+
+      <AvatarPickerModal
+        isOpen={showAvatarModal}
+        initialValue={profile.photoUrl || profile.photo?.url || ""}
+        roleHint="worker"
+        accent="orange"
+        isSaving={isSavingAvatar}
+        onClose={() => setShowAvatarModal(false)}
+        onSave={handleSaveAvatar}
+      />
     </div>
   );
 }

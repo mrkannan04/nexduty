@@ -14,6 +14,7 @@ import InboundJobAlert from "../worker/InboundJobAlert.jsx";
 import { unlockAudio, playAcceptChime } from "../../utils/soundAlert.js";
 import { detectCurrentSiteLocation } from "../../utils/geolocation.js";
 import { toast } from "sonner";
+import ProfileAvatar from "../common/ProfileAvatar.jsx";
 
 const NAV_ITEMS = [
   { icon: Home, label: "Home", path: "/worker/dashboard" },
@@ -50,26 +51,51 @@ export default function WorkerLayout() {
   const syncWorkerLocation = useCallback(async (silent = true) => {
     setLocStatus((prev) => ({ ...prev, syncing: true }));
     try {
-      const detected = await detectCurrentSiteLocation();
+      // Never overwrite an already-saved worker location with coarse ISP/IP Chennai estimates!
+      const detected = await detectCurrentSiteLocation({
+        allowIpFallback: false,
+        maximumAge: silent ? 60000 : 0,
+        highAccuracyTimeout: 10000,
+      });
+
       if (!detected || !Number.isFinite(detected.lat) || !Number.isFinite(detected.lng)) {
-        setLocStatus({ syncing: false, label: "Enable GPS" });
-        if (!silent) toast.error("Please allow browser location access so employers nearby can find you.");
+        // Check saved DB profile location before giving up
+        try {
+          const profRes = await api.get("/worker/profile");
+          const prof = profRes?.data?.data?.profile;
+          const savedLat = Number(prof?.locationLat ?? prof?.location?.coordinates?.[1]);
+          const savedLng = Number(prof?.locationLng ?? prof?.location?.coordinates?.[0]);
+          const savedCity = prof?.locationCity || prof?.location?.city || prof?.city || "";
+          if (Number.isFinite(savedLat) && Number.isFinite(savedLng) && (savedLat !== 0 || savedLng !== 0)) {
+            const label = savedCity ? `${savedCity} (Saved Pin)` : `${savedLat.toFixed(3)}, ${savedLng.toFixed(3)} (Saved)`;
+            setLocStatus({ syncing: false, label });
+            try { sessionStorage.setItem("nexduty_loc_synced", label); } catch {}
+            if (!silent) {
+              toast.info("Device GPS unavailable. Using your saved profile pin — tap Profile to adjust on the map.");
+            }
+            return;
+          }
+        } catch {}
+
+        setLocStatus({ syncing: false, label: "Pin Location" });
+        if (!silent) {
+          toast.error("Please allow browser GPS access or pin your location in My Profile.");
+        }
         return;
       }
 
-      const { lat, lng, city = "", state = "", address = "" } = detected;
+      const { lat, lng, city = "", state = "", address = "", source } = detected;
       await api.put("/worker/location", { lat, lng, city, state, address });
       if (socketRef.current) {
         socketRef.current.emit("worker:location-update", { lat, lng, city, state });
       }
-      setLocStatus({
-        syncing: false,
-        label: city ? `${city} (Live GPS)` : `${lat.toFixed(3)}, ${lng.toFixed(3)}`,
-      });
+      const suffix = source === "gps" ? "Live GPS" : "Network GPS";
+      const label = city ? `${city} (${suffix})` : `${lat.toFixed(3)}, ${lng.toFixed(3)}`;
+      setLocStatus({ syncing: false, label });
       try {
-        sessionStorage.setItem("nexduty_loc_synced", city || `${lat.toFixed(3)}, ${lng.toFixed(3)}`);
+        sessionStorage.setItem("nexduty_loc_synced", label);
       } catch {}
-      if (!silent) toast.success(`Live location updated${city ? ` (${city})` : ""}`);
+      if (!silent) toast.success(`Location updated${city ? ` (${city})` : ""}`);
     } catch {
       setLocStatus({ syncing: false, label: "GPS sync retry" });
     }
@@ -86,6 +112,25 @@ export default function WorkerLayout() {
     return () => clearInterval(hbInterval);
   }, []);
 
+  // Update header badge whenever WorkerProfile or Settings saves an exact location
+  useEffect(() => {
+    const handleLocationUpdated = (e) => {
+      const { city, lat, lng, source } = e?.detail || {};
+      const suffix = source === "gps" ? "Live GPS" : "Saved Pin";
+      const label = city
+        ? `${city} (${suffix})`
+        : Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))
+        ? `${Number(lat).toFixed(3)}, ${Number(lng).toFixed(3)}`
+        : "Location Saved";
+      setLocStatus({ syncing: false, label });
+      try {
+        sessionStorage.setItem("nexduty_loc_synced", label);
+      } catch {}
+    };
+    window.addEventListener("nexduty:worker-location-updated", handleLocationUpdated);
+    return () => window.removeEventListener("nexduty:worker-location-updated", handleLocationUpdated);
+  }, []);
+
   // Auto-detect worker location once per browser session
   useEffect(() => {
     if (didInitialLocSyncRef.current) return;
@@ -93,7 +138,7 @@ export default function WorkerLayout() {
     try {
       const cachedLoc = sessionStorage.getItem("nexduty_loc_synced");
       if (cachedLoc) {
-        setLocStatus({ syncing: false, label: `${cachedLoc} (Live GPS)` });
+        setLocStatus({ syncing: false, label: cachedLoc });
         return;
       }
     } catch {}
@@ -289,8 +334,14 @@ export default function WorkerLayout() {
 
             {/* Avatar */}
             <Link to="/worker/profile">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white font-bold text-sm border-2 border-orange-200">
-                {initials}
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 overflow-hidden flex items-center justify-center text-white font-bold text-sm border-2 border-orange-200">
+                <ProfileAvatar
+                  src={user?.photoUrl}
+                  alt={user?.fullName || "Worker"}
+                  fallbackText={initials}
+                  className="w-full h-full object-cover"
+                  fallbackClassName="w-full h-full flex items-center justify-center text-white font-bold text-sm"
+                />
               </div>
             </Link>
           </div>

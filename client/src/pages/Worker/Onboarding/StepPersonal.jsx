@@ -1,11 +1,14 @@
 import { useState, useEffect, useRef } from "react";
-import { MapPin, Navigation, Camera, User } from "lucide-react";
+import { MapPin, Navigation } from "lucide-react";
 import { toast } from "sonner";
 import Input from "../../../components/common/Input.jsx";
-import { resolveProfileImageUrl } from "../../../utils/imageUrl.js";
+import LocationPickerMap from "../../../components/common/LocationPickerMap.jsx";
+import { AvatarPickerField } from "../../../components/common/AvatarPicker.jsx";
+import { detectCurrentSiteLocation, reverseGeocodeCoords } from "../../../utils/geolocation.js";
 
 export default function StepPersonal({ data, updateData }) {
   const [isDetecting, setIsDetecting] = useState(false);
+  const [showMapPicker, setShowMapPicker] = useState(false);
   const autoTriedRef = useRef(false);
 
   const handleChange = (e) => {
@@ -31,66 +34,68 @@ export default function StepPersonal({ data, updateData }) {
     });
   };
 
-  const detectLocation = (silent = false) => {
-    if (!navigator.geolocation) {
-      if (!silent) toast.error("Geolocation is not supported by your browser");
-      return;
-    }
+  const applyPinnedCoords = async (lat, lng, cityHint = "", stateHint = "", addressHint = "") => {
+    const rev = await reverseGeocodeCoords(lat, lng);
+    const city = cityHint || rev.city || "";
+    const state = stateHint || rev.state || "";
+    const pincode = rev.pincode || data.currentAddress?.pincode || "";
+    const street = rev.street || data.currentAddress?.street || "";
+    updateData({
+      currentAddress: {
+        street,
+        city,
+        state,
+        pincode,
+      },
+      location: {
+        type: "Point",
+        coordinates: [Number(lng), Number(lat)],
+        address: addressHint || rev.address || `Pinned Location (${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)})`,
+        city,
+        state,
+      },
+    });
+  };
+
+  const detectLocation = async (silent = false) => {
     setIsDetecting(true);
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude } = position.coords;
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
-          );
-          const geo = await res.json();
-          const addressObj = geo.address || {};
-
-          const city = addressObj.city || addressObj.town || addressObj.village || addressObj.suburb || "";
-          const state = addressObj.state || "";
-          const pincode = addressObj.postcode || "";
-          const street = addressObj.road || addressObj.suburb || "";
-
-          updateData({
-            currentAddress: {
-              street,
-              city,
-              state,
-              pincode,
-            },
-            location: {
-              type: "Point",
-              coordinates: [longitude, latitude],
-              address: geo.display_name || "Detected GPS Location",
-              city,
-              state,
-            },
-          });
-          if (!silent) toast.success("Location detected & address pre-filled!");
-        } catch (err) {
-          console.error(err);
-          updateData({
-            location: {
-              type: "Point",
-              coordinates: [longitude, latitude],
-              address: "GPS Coordinates Captured",
-              city: "",
-              state: "",
-            },
-          });
-          if (!silent) toast.success("GPS Coordinates captured! (Please fill address details manually)");
-        } finally {
-          setIsDetecting(false);
+    try {
+      const detected = await detectCurrentSiteLocation({
+        allowIpFallback: false,
+        maximumAge: silent ? 30000 : 0,
+        highAccuracyTimeout: 10000,
+      });
+      if (!detected || !Number.isFinite(detected.lat) || !Number.isFinite(detected.lng)) {
+        if (!silent) {
+          setShowMapPicker(true);
+          toast.error("Unable to get device GPS fix. Please tap your exact location on the map below.");
         }
-      },
-      (error) => {
-        console.error(error);
-        if (!silent) toast.error("Unable to access GPS location. Please enter manually.");
-        setIsDetecting(false);
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+        return;
+      }
+
+      updateData({
+        currentAddress: {
+          street: detected.street || data.currentAddress?.street || "",
+          city: detected.city || "",
+          state: detected.state || "",
+          pincode: detected.pincode || data.currentAddress?.pincode || "",
+        },
+        location: {
+          type: "Point",
+          coordinates: [detected.lng, detected.lat],
+          address: detected.address || "Detected GPS Location",
+          city: detected.city || "",
+          state: detected.state || "",
+        },
+      });
+      if (!silent) {
+        toast.success(
+          `Accurate GPS captured${detected.city ? ` (${detected.city})` : ""}!`
+        );
+      }
+    } finally {
+      setIsDetecting(false);
+    }
   };
 
   // Auto-detect GPS once when entering registration if not already captured
@@ -106,36 +111,17 @@ export default function StepPersonal({ data, updateData }) {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold text-gray-900">Personal Details</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Add your photo link, age, and address so nearby employers can verify and find you.</p>
+          <p className="text-xs text-gray-500 mt-0.5">Choose a photo link or cartoon avatar, add age, and pin your exact location.</p>
         </div>
       </div>
 
-      {/* Profile Picture URL + Live Preview */}
-      <div className="p-4 bg-orange-50/60 border border-orange-100 rounded-2xl flex flex-col sm:flex-row items-center gap-4">
-        <div className="w-16 h-16 rounded-2xl bg-white border border-orange-200 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
-          {resolveProfileImageUrl(data.photoUrl) ? (
-            <img
-              src={resolveProfileImageUrl(data.photoUrl)}
-              alt="Profile preview"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-              onError={(e) => { e.currentTarget.style.display = "none"; }}
-            />
-          ) : (
-            <User className="w-7 h-7 text-orange-400" />
-          )}
-        </div>
-        <div className="flex-1 w-full">
-          <Input
-            label="Profile Photo Link (Unsplash / Google Drive / Direct URL)"
-            name="photoUrl"
-            value={data.photoUrl || ""}
-            onChange={handleChange}
-            icon={<Camera size={16} />}
-            placeholder="https://images.unsplash.com/... or Google Drive share link (optional)"
-          />
-        </div>
-      </div>
+      {/* Two-Method Profile Avatar: Image Link or Cartoon Avatar */}
+      <AvatarPickerField
+        value={data.photoUrl || ""}
+        onChange={(nextUrl) => updateData({ photoUrl: nextUrl })}
+        roleHint="worker"
+        accent="orange"
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Input
@@ -196,22 +182,46 @@ export default function StepPersonal({ data, updateData }) {
       </div>
 
       <div className="pt-4 border-t border-gray-100 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-lg font-bold text-gray-900">Current Location & Address</h3>
-          <button
-            type="button"
-            onClick={() => detectLocation(false)}
-            disabled={isDetecting}
-            className="flex items-center gap-1.5 text-xs font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 px-3 py-1.5 rounded-xl border border-orange-200 transition-all duration-200"
-          >
-            {isDetecting ? (
-              <div className="w-3.5 h-3.5 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <Navigation size={14} />
-            )}
-            {isDetecting ? "Detecting GPS..." : "Refresh GPS Location"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowMapPicker((v) => !v)}
+              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl border border-blue-200 transition-all duration-200"
+            >
+              <MapPin size={14} />
+              {showMapPicker ? "Hide Map" : "Pin on Map"}
+            </button>
+            <button
+              type="button"
+              onClick={() => detectLocation(false)}
+              disabled={isDetecting}
+              className="flex items-center gap-1.5 text-xs font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 px-3 py-1.5 rounded-xl border border-orange-200 transition-all duration-200"
+            >
+              {isDetecting ? (
+                <div className="w-3.5 h-3.5 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <Navigation size={14} />
+              )}
+              {isDetecting ? "Detecting GPS..." : "Refresh GPS Location"}
+            </button>
+          </div>
         </div>
+
+        {showMapPicker && (
+          <div className="space-y-2">
+            <LocationPickerMap
+              lat={data.location?.coordinates?.[1]}
+              lng={data.location?.coordinates?.[0]}
+              onSelect={(newLat, newLng) => applyPinnedCoords(newLat, newLng)}
+              height="210px"
+            />
+            <p className="text-[11px] text-gray-500">
+              Tap or drag the orange pin to your exact location so nearby employers see you accurately.
+            </p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Input

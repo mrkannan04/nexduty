@@ -5,6 +5,7 @@ import { Building2, ChevronRight } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import Input from "../../../components/common/Input.jsx";
 import Button from "../../../components/common/Button.jsx";
+import { AvatarPickerField } from "../../../components/common/AvatarPicker.jsx";
 import api from "../../../api/axios.js";
 import { selectCurrentUser, updateUser } from "../../../redux/slices/authSlice.js";
 
@@ -17,6 +18,7 @@ export default function EmployerOnboarding() {
     companyName: "",
     contactPerson: "",
     phone: user?.phone || "",
+    photoUrl: "",
     email: "",
     companyType: "",
     industry: "",
@@ -90,6 +92,14 @@ export default function EmployerOnboarding() {
             {/* Basic Info */}
             <div>
               <h2 className="text-xl font-bold text-gray-900 mb-4">Basic Information</h2>
+              <div className="mb-5">
+                <AvatarPickerField
+                  value={formData.photoUrl || ""}
+                  onChange={(nextUrl) => setFormData((prev) => ({ ...prev, photoUrl: nextUrl }))}
+                  roleHint="employer"
+                  accent="blue"
+                />
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
                   label="Company / Individual Name"

@@ -173,7 +173,20 @@ export const updateProfile = asyncHandler(async (req, res) => {
     });
     return res
       .status(200)
-      .json(new ApiResponse(200, { profile, user: syncedUser }, "Profile updated successfully"));
+      .json(
+        new ApiResponse(
+          200,
+          {
+            profile,
+            user: {
+              ...syncedUser,
+              _id: syncedUser.id || req.user.id,
+              ...(profile?.photoUrl !== undefined ? { photoUrl: profile.photoUrl } : {}),
+            },
+          },
+          "Profile updated successfully"
+        )
+      );
   }
 
   // Flag for re-verification if business-critical fields change
@@ -225,7 +238,12 @@ export const updateProfile = asyncHandler(async (req, res) => {
     },
   }).catch(() => null);
 
-  const finalUser = updatedUser || dbUpdatedUser || req.user;
+  const baseUser = updatedUser || dbUpdatedUser || req.user;
+  const finalUser = {
+    ...baseUser,
+    _id: baseUser.id || req.user.id,
+    ...(profile?.photoUrl !== undefined ? { photoUrl: profile.photoUrl } : {}),
+  };
   res.status(200).json(new ApiResponse(200, { profile, user: finalUser }, "Profile updated successfully"));
 });
 

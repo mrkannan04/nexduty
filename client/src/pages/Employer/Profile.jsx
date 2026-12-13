@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   Building2, Mail, MapPin, Award, Shield,
@@ -10,7 +10,8 @@ import { toast } from "sonner";
 import api from "../../api/axios.js";
 import Button from "../../components/common/Button.jsx";
 import Input from "../../components/common/Input.jsx";
-import { resolveProfileImageUrl } from "../../utils/imageUrl.js";
+import ProfileAvatar from "../../components/common/ProfileAvatar.jsx";
+import { AvatarPickerField, AvatarPickerModal } from "../../components/common/AvatarPicker.jsx";
 
 const LOYALTY_COLORS = {
   bronze: "from-amber-600 to-amber-700",
@@ -22,13 +23,13 @@ const LOYALTY_COLORS = {
 export default function EmployerProfile() {
   const dispatch = useDispatch();
   const user = useSelector(selectCurrentUser);
-  const photoInputRef = useRef(null);
 
   const [profile, setProfile] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [isSavingAvatar, setIsSavingAvatar] = useState(false);
 
   const [formData, setFormData] = useState({
     fullName: "", phone: "", photoUrl: "", companyName: "", businessType: "",
@@ -84,18 +85,26 @@ export default function EmployerProfile() {
     loadEmployerProfile();
   }, [user?.phone]);
 
-  const handlePhotoUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const fd = new FormData();
-    fd.append("photo", file);
-    setIsUploadingPhoto(true);
+  const handleSaveAvatar = async (nextPhotoUrl) => {
+    setIsSavingAvatar(true);
     try {
-      const res = await api.post("/employer/photo", fd, { headers: { "Content-Type": "multipart/form-data" } });
-      setProfile((prev) => ({ ...prev, photo: res.data.data.photo }));
-      toast.success("Company photo updated!");
-    } catch { toast.error("Photo upload failed"); }
-    finally { setIsUploadingPhoto(false); }
+      const res = await api.put("/employer/profile", { photoUrl: nextPhotoUrl });
+      const saved = res.data?.data?.profile;
+      const nextProf = saved || { ...profile, photoUrl: nextPhotoUrl, photo: { url: nextPhotoUrl } };
+      setProfile(nextProf);
+      setFormData((prev) => ({ ...prev, photoUrl: nextPhotoUrl }));
+      const cacheKey = getCacheKey();
+      if (cacheKey) {
+        try { sessionStorage.setItem(cacheKey, JSON.stringify(nextProf)); } catch {}
+      }
+      dispatch(updateUser(res.data?.data?.user || { photoUrl: nextPhotoUrl }));
+      setShowAvatarModal(false);
+      toast.success("Profile picture updated!");
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to update profile picture");
+    } finally {
+      setIsSavingAvatar(false);
+    }
   };
 
   const handleSave = async () => {
@@ -153,30 +162,24 @@ export default function EmployerProfile() {
             {/* Avatar */}
             <div className="relative self-start">
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl border-4 border-white shadow-xl overflow-hidden bg-gradient-to-br from-orange-100 to-orange-200">
-                {resolveProfileImageUrl(profile?.photo?.url || profile?.photoUrl) ? (
-                  <img
-                    src={resolveProfileImageUrl(profile.photo?.url || profile.photoUrl)}
-                    alt="Company"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center font-black text-2xl sm:text-3xl text-orange-400">
-                    {profile?.companyName?.[0]?.toUpperCase() || profile?.fullName?.[0]?.toUpperCase() || <Building2 size={32} />}
-                  </div>
-                )}
+                <ProfileAvatar
+                  src={profile?.photoUrl || profile?.photo?.url}
+                  alt={profile?.companyName || profile?.fullName || "Company"}
+                  fallbackIcon={
+                    profile?.companyName?.[0]?.toUpperCase() || profile?.fullName?.[0]?.toUpperCase() || <Building2 size={32} />
+                  }
+                  className="w-full h-full object-cover"
+                  fallbackClassName="w-full h-full flex items-center justify-center font-black text-2xl sm:text-3xl text-orange-400"
+                />
               </div>
               <button
-                onClick={() => photoInputRef.current?.click()}
-                disabled={isUploadingPhoto}
-                className="absolute -bottom-1 -right-1 w-8 h-8 rounded-xl bg-orange-500 border-2 border-white flex items-center justify-center hover:bg-orange-600 transition-colors"
+                type="button"
+                onClick={() => setShowAvatarModal(true)}
+                title="Change photo via link or cartoon avatar"
+                className="absolute -bottom-1 -right-1 w-8 h-8 rounded-xl bg-orange-500 border-2 border-white flex items-center justify-center hover:bg-orange-600 transition-colors cursor-pointer"
               >
-                {isUploadingPhoto
-                  ? <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  : <Camera size={14} className="text-white" />
-                }
+                <Camera size={14} className="text-white" />
               </button>
-              <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
             </div>
 
             {/* Edit toggle */}
@@ -262,6 +265,13 @@ export default function EmployerProfile() {
         >
           <h3 className="text-lg font-black text-gray-900">Edit Details</h3>
 
+          <AvatarPickerField
+            value={formData.photoUrl || ""}
+            onChange={(nextUrl) => setFormData({ ...formData, photoUrl: nextUrl })}
+            roleHint="employer"
+            accent="blue"
+          />
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
               label="Full Name / Contact Person"
@@ -301,12 +311,6 @@ export default function EmployerProfile() {
               label="PAN Number (optional)"
               value={formData.panNumber}
               onChange={(e) => setFormData({ ...formData, panNumber: e.target.value })}
-            />
-            <Input
-              label="Photo Link (Unsplash / Google Drive / Direct URL)"
-              placeholder="https://images.unsplash.com/... or Google Drive share link"
-              value={formData.photoUrl}
-              onChange={(e) => setFormData({ ...formData, photoUrl: e.target.value })}
             />
             <Input
               label="Website (optional)"
@@ -363,16 +367,13 @@ export default function EmployerProfile() {
               <div key={w.id || w._id || idx} className="p-3 bg-gray-50 rounded-2xl border border-gray-100">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold overflow-hidden shrink-0">
-                    {resolveProfileImageUrl(w.photo?.url || w.photoUrl) ? (
-                      <img
-                        src={resolveProfileImageUrl(w.photo?.url || w.photoUrl)}
-                        alt={w.fullName || "Worker"}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      w.fullName?.slice(0, 2) || "W"
-                    )}
+                    <ProfileAvatar
+                      src={w.photoUrl || w.photo?.url}
+                      alt={w.fullName || "Worker"}
+                      fallbackText={w.fullName?.slice(0, 2) || "W"}
+                      className="w-full h-full object-cover"
+                      fallbackClassName="w-full h-full flex items-center justify-center text-white text-xs font-bold"
+                    />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-gray-900 truncate">{w.fullName || "Worker"}</p>
@@ -384,6 +385,16 @@ export default function EmployerProfile() {
           </div>
         </motion.div>
       )}
+
+      <AvatarPickerModal
+        isOpen={showAvatarModal}
+        initialValue={profile?.photoUrl || profile?.photo?.url || ""}
+        roleHint="employer"
+        accent="blue"
+        isSaving={isSavingAvatar}
+        onClose={() => setShowAvatarModal(false)}
+        onSave={handleSaveAvatar}
+      />
     </div>
   );
 }
